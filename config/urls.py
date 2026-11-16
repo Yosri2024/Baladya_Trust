@@ -24,7 +24,7 @@ def _authenticate(request):
         result = _jwt.authenticate(request)
     except (AuthenticationFailed, TokenError):
         return None
-    return result[0] if result else None
+    return result[0] if result else None #authenticate() retourne un tuple (user, token) en cas de succès
 
 
 class BaladiyaGraphQLView(AsyncGraphQLView):
@@ -36,6 +36,8 @@ class BaladiyaGraphQLView(AsyncGraphQLView):
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health, name="health"),
+    # Login/logout pour l'interface web DRF (bouton "Log in" en haut à droite)
+    path("api-auth/", include("rest_framework.urls")),
     path(
         "graphql/",
         csrf_exempt(BaladiyaGraphQLView.as_view(schema=schema)),

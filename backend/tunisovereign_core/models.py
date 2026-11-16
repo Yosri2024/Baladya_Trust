@@ -12,10 +12,10 @@ class StakeholderUser(AbstractUser):
         AGENT_SERVICE = "AGENT_SERVICE", "Agent IA et compte MCP"
 
     role = models.CharField(max_length=24, choices=Role.choices, default=Role.CITIZEN)
-    municipality = models.CharField(max_length=64, db_index=True, default="Kasserine")
+    municipality = models.CharField(max_length=64, db_index=True, default="Kasserine") #**
     wallet_address = models.CharField(max_length=42, blank=True, null=True)
-    residency_commitment = models.CharField(max_length=66, blank=True)
-    preferred_dialect = models.CharField(max_length=16, default="ar-TN")
+    residency_commitment = models.CharField(max_length=66, blank=True) #**
+    preferred_dialect = models.CharField(max_length=16, default="ar-TN") #**
 
 
 class Municipality(models.Model):
@@ -24,7 +24,7 @@ class Municipality(models.Model):
     governorate = models.CharField(max_length=64, db_index=True)
     total_budget_tnd = models.FloatField()
     matching_pool_tnd = models.FloatField()
-    contract_address = models.CharField(max_length=42, blank=True)
+    contract_address = models.CharField(max_length=42, blank=True) #**
 
     def __str__(self):
         return f"{self.name} ({self.governorate})"

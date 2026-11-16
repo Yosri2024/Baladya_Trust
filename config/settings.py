@@ -112,6 +112,10 @@ REST_FRAMEWORK = {
         #6. Charge StakeholderUser(user_id)
         #7. request.user = utilisateur
         #8. request.auth = payload du token
+
+        # Sessions: permet de se connecter via l'interface web DRF (bouton "Log in")
+        # pour tester les 200/403 directement dans le navigateur.
+        "rest_framework.authentication.SessionAuthentication",  # noqa: E501
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
