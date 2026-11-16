@@ -91,6 +91,7 @@ baladiya-trust/
 │   ├── urls.py                     # REST router and auth routes
 │   ├── schema_graphql.py           # Strawberry schema + real DataLoader
 │   └── ml_anomaly.py               # Sybil z-score, duplicate hash, lag rule + P/R/F1
+│   └── signals.py                  # post_save hooks: MilestoneReport/Vote → AnomalyEvent
 ├── config/                         # Django project (settings, ASGI, root URLs)
 ├── contracts/
 │   ├── TuniSovereignLedger.sol     # Starter ledger; BaladiyaLedger.sol planned
@@ -112,14 +113,16 @@ baladiya-trust/
 
 ## Current status
 
-_Last updated: 2026-11-12_
+_Last updated: 2026-11-16_
 
 The repository now has a runnable Django foundation for Baladiya-Trust: Track 4 models are migrated
 on PostgreSQL (initial migration `0001_initial` applied and verified), JWT authentication and
 role-based permissions are wired, REST + GraphQL + gRPC are live, the simulator/ML anomaly baseline
 produces labeled data, and `BaladiyaTreasuryMCP` exposes the treasury and audit domain. Week 1 is
 complete and tagged `v0.1`; the review fixes add GraphQL JWT auth, auditor-only raw votes,
-password validation, municipality residency checks and REST pagination. The remaining starter modules (skills, LangGraph, contracts, dashboard)
+password validation, municipality residency checks and REST pagination. Week 2 is underway:
+the ML detectors are wired to Django `post_save` signals, so every saved `MilestoneReport`
+or `Vote` (REST, gRPC or simulator) automatically writes an `AnomalyEvent`. The remaining starter modules (skills, LangGraph, contracts, dashboard)
 are still Track 1 stubs and are being adapted next.
 
 | Area | Status | Notes |
@@ -139,6 +142,7 @@ are still Track 1 stubs and are being adapted next.
 | gRPC `baladiya.proto` + registered servicer | Done | Guide §5.5; HMAC, ML lag rule, agent hook |
 | Simulator + anomaly injection + labels CSV | Done | Guide §5.6; fixed seed, FR/Darja duplicates, sybil bursts, S-curve, reused photos |
 | ML sybil/progress/photo detectors + P/R/F1 | Done | Guide §5.7; z-score sybil, duplicate hash, rolling lag; P/R/F1 = 1.0 on synthetic data |
+| Detectors wired to Django signals (`AnomalyEvent` auto-written) | Done | Week 2; `post_save` on `MilestoneReport` (lag + duplicate photo) and `Vote` (sybil, 60 s cooldown); covers REST, gRPC and simulator paths |
 | `BaladiyaTreasuryMCP` resources and tools | Done | Guide §5.8; treasury + audit resources, QF, treasury and tranche tools |
 | 3 skills with pytest | Not started | Guide §5.9 |
 | LangGraph `StateGraph` + PostgresSaver + interrupt | Not started | Guide §5.10 |
@@ -146,15 +150,16 @@ are still Track 1 stubs and are being adapted next.
 | Dashboard (map, charts, agent trace, tx verifier) | Not started | Guide §5.12 |
 | Django Channels SSE/WebSocket + n8n alerts | Not started | Guide §5.12 |
 | Docker Compose: backend + grpc + corrected hosts | Not started | Guide §5.12 |
-| Tests, UML, slides, video, archive | In progress | 37 tests passing; UML done; slides, video and archive pending |
+| Tests, UML, slides, video, archive | In progress | 43 tests passing; UML done; slides, video and archive pending |
 
 ### Verified locally
 
 | Check | Result |
 | :--- | :--- |
-| Pytest suite | **37 passed** |
+| Pytest suite | **43 passed** |
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
+| Anomaly signals | Saving a lagging/reused-photo `MilestoneReport` or a sybil `Vote` burst auto-writes one `AnomalyEvent` (REST, gRPC and simulator paths); healthy rows write none |
 | Simulator (seed 42, 200 proposals) | 50 duplicates, 4,722 votes (400 sybil), 2,400 milestones (367 lagging, 4 reused photos) |
 | ML benchmark on simulator labels | Votes, progress lag, duplicate photos and combined: **P/R/F1 = 1.0** |
 | Week 1 integration | register `201` → token `200` → proposal `201` → GraphQL `200` → gRPC `accepted_count=1` |
@@ -191,7 +196,7 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Simulator: proposals in French/Darja with duplicates, votes, S-curve milestones, fixed seed.
 - [x] Inject sybil bursts, progress lag > 20 points, reused photo hash; export CSV with labels.
 - [x] Z-score sybil detector + rolling z-score + deterministic lag and duplicate-photo rules.
-- [ ] Wire detectors to Django signals/tasks writing `AnomalyEvent`.
+- [x] Wire detectors to Django signals/tasks writing `AnomalyEvent`.
 - [x] Implement `BaladiyaTreasuryMCP` (2 resources, 3 tools), unit-tested; MCP Inspector run pending.
 - [ ] Implement `DarjaProposalClustererSkill` with Groq normalization + embeddings.
 - [ ] Implement `QuadraticFundingMathSkill` and `ZKSoulboundResidencyVoterSkill` with tests.
@@ -289,11 +294,12 @@ dashboard services will be added in week 4 (Guide §5.12).
 
 ## Tests
 
-Run the tests with `pytest` (**37 tests passing**):
+Run the tests with `pytest` (**43 tests passing**):
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
 - `test_ml_anomaly.py` — sybil burst, normal traffic, duplicate photo and lag severity.
+- `test_signals.py` — `post_save` signals auto-write `AnomalyEvent` rows: lagging milestone, reused photo, sybil burst (single event + cooldown), healthy rows write none, gRPC path records exactly once.
 - `test_simulator.py` — fixed seed reproducibility, labels and benchmark metrics.
 - `test_mcp.py` — quadratic funding, treasury snapshot, audit and tranche eligibility.
 - `test_permissions.py` — 200/403 matrix for citizen, auditor, national admin and agent.

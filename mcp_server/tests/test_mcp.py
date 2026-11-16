@@ -81,27 +81,22 @@ def test_treasury_resource_aggregates_votes_and_tranches(proposal):
 
 @pytest.mark.django_db
 def test_audit_and_tranche_eligibility_block_on_lag(proposal):
+    # lag = 40 > 35 → the post_save signal itself writes the CRITICAL event
     MilestoneReport.objects.create(
         proposal=proposal,
         timestamp=datetime(2026, 9, 10, tzinfo=timezone.utc),
-        progress_pct=40.0,
+        progress_pct=30.0,
         paid_pct=70.0,
         photo_hash="a" * 64,
         latitude=35.16,
         longitude=8.83,
-    )
-    AnomalyEvent.objects.create(
-        proposal=proposal,
-        kind=AnomalyEvent.Kind.PROGRESS_LAG,
-        severity=AnomalyEvent.Severity.CRITICAL,
-        isolation_forest_score=0.7,
     )
 
     audit = get_proposal_audit(proposal.project_code)
     eligibility = check_tranche_eligibility(proposal.project_code)
 
     assert audit["anomaly_count"] == 1
-    assert audit["latest_milestone"]["lag"] == 30.0
+    assert audit["latest_milestone"]["lag"] == 40.0
     assert eligibility["eligible"] is False
     assert "PROGRESS_LAG_ABOVE_20" in eligibility["reasons"]
     assert "CRITICAL_ANOMALY_OPEN" in eligibility["reasons"]

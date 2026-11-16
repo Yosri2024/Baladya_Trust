@@ -25,7 +25,6 @@ django.setup()
 
 from backend.tunisovereign_core.ml_anomaly import evaluate_progress_lag
 from backend.tunisovereign_core.models import (
-    AnomalyEvent,
     MilestoneReport,
     OnChainZKReceipt,
     Proposal,
@@ -112,14 +111,8 @@ class MilestoneIngestServicer(baladiya_pb2_grpc.MilestoneIngestServiceServicer):
             report = evaluate_progress_lag(
                 packet.progress_pct, packet.paid_pct, rolling_lags=rolling_lags
             )
-
-            if report["is_anomaly"]:
-                AnomalyEvent.objects.create(
-                    proposal=proposal,
-                    kind=AnomalyEvent.Kind.PROGRESS_LAG,
-                    severity=report["severity"],
-                    isolation_forest_score=report["score"],
-                )
+            # AnomalyEvent rows are written by the post_save signal
+            # (backend.tunisovereign_core.signals) — not duplicated here.
 
             if report["lag"] > 20:
                 anomaly_triggered = True
