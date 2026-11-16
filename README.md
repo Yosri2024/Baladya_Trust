@@ -9,7 +9,7 @@
 
 This repository is our group's implementation of **Baladiya-Trust**, built on the official
 `tunisovereign-ds2-starter-template` by Chaouki Bayoudhi. The original course template is kept in
-[`READMEBayoudhi.md`](./READMEBayoudhi.md) for reference.
+[`README_Prof.md`](./README_Prof.md) for reference.
 
 ## Team
 
@@ -83,7 +83,8 @@ baladiya-trust/
 ├── agent/
 │   ├── langgraph_agent.py          # LangGraph StateGraph (to replace starter sequential function)
 │   │   └── skills/                 # 3 modular skills + pytest
-│   │       └── darja_clusterer.py  # Week 2: Groq normalization + TF-IDF clustering of proposals
+│   │       ├── darja_clusterer.py  # Week 2: Groq normalization + TF-IDF clustering of proposals
+│   │       └── baladiya_skills.py  # Week 2: quadratic funding math + ZK soulbound voter
 ├── backend/tunisovereign_core/
 │   ├── models.py                   # Track 4 domain models
 │   ├── views.py                    # DRF ViewSets, JWT views, Darja webhook
@@ -109,7 +110,7 @@ baladiya-trust/
 ├── requirements.txt
 ├── .env.example
 ├── README.md                       # This file
-└── READMEBayoudhi.md               # Original course starter README
+└── README_Prof.md               # Original course starter README
 ```
 
 ## Current status
@@ -145,6 +146,7 @@ are still Track 1 stubs and are being adapted next.
 | ML sybil/progress/photo detectors + P/R/F1 | Done | Guide §5.7; z-score sybil, duplicate hash, rolling lag; P/R/F1 = 1.0 on synthetic data |
 | Detectors wired to Django signals (`AnomalyEvent` auto-written) | Done | Week 2; `post_save` on `MilestoneReport` (lag + duplicate photo) and `Vote` (sybil, 60 s cooldown); covers REST, gRPC and simulator paths |
 | `DarjaProposalClustererSkill` (Groq normalization + embeddings) | Done | Week 2; gpt-oss-120b canonicalizes Darja/Arabizi/Arabic/FR in one batch, TF-IDF (1,2)-grams + cosine union-find; live on simulator data: **P=1.00, R=0.96, F1=0.98** |
+| `QuadraticFundingMathSkill` + `ZKSoulboundResidencyVoterSkill` | Done | Week 2; pure deterministic skills (no LLM): (Σ√cᵢ)² − Σcᵢ capped by pool, locked to the MCP implementation by test; salted SHA-256 residency commitment (66 chars) + soulbound token, same-salt/different-salt/verify roundtrip tested |
 | `BaladiyaTreasuryMCP` resources and tools | Done | Guide §5.8; treasury + audit resources, QF, treasury and tranche tools |
 | 3 skills with pytest | Not started | Guide §5.9 |
 | LangGraph `StateGraph` + PostgresSaver + interrupt | Not started | Guide §5.10 |
@@ -152,7 +154,7 @@ are still Track 1 stubs and are being adapted next.
 | Dashboard (map, charts, agent trace, tx verifier) | Not started | Guide §5.12 |
 | Django Channels SSE/WebSocket + n8n alerts | Not started | Guide §5.12 |
 | Docker Compose: backend + grpc + corrected hosts | Not started | Guide §5.12 |
-| Tests, UML, slides, video, archive | In progress | 49 tests passing; UML done; slides, video and archive pending |
+| Tests, UML, slides, video, archive | In progress | 62 tests passing; UML done; slides, video and archive pending |
 
 ### Verified locally
 
@@ -202,7 +204,7 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Wire detectors to Django signals/tasks writing `AnomalyEvent`.
 - [x] Implement `BaladiyaTreasuryMCP` (2 resources, 3 tools), unit-tested; MCP Inspector run pending.
 - [x] Implement `DarjaProposalClustererSkill` with Groq normalization + embeddings.
-- [ ] Implement `QuadraticFundingMathSkill` and `ZKSoulboundResidencyVoterSkill` with tests.
+- [x] Implement `QuadraticFundingMathSkill` and `ZKSoulboundResidencyVoterSkill` with tests.
 - [ ] Stream milestones over gRPC; verify anomalies appear in DB and GraphQL. Tag `v0.2`.
 
 ### Week 3 — LangGraph and blockchain/ZK (Nov 25–Dec 1)
@@ -297,13 +299,14 @@ dashboard services will be added in week 4 (Guide §5.12).
 
 ## Tests
 
-Run the tests with `pytest` (**49 tests passing**):
+Run the tests with `pytest` (**62 tests passing**):
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
 - `test_ml_anomaly.py` — sybil burst, normal traffic, duplicate photo and lag severity.
 - `test_signals.py` — `post_save` signals auto-write `AnomalyEvent` rows: lagging milestone, reused photo, sybil burst (single event + cooldown), healthy rows write none, gRPC path records exactly once.
 - `test_darja_clusterer.py` — clusterer: offline fallback mode, mocked-Groq cross-language merging, single-link transitivity, simulator benchmark (P/R/F1 ≥ 0.95), DB persistence (`cluster_id` + MERGED status).
+- `test_money_zk_skills.py` — quadratic funding (100×1 → 9,900; 1×100 → 0; pool cap; negatives; locked to the MCP implementation) and ZK voter (same/different salt, 66-char commitment, soulbound token, verify roundtrip).
 - `test_simulator.py` — fixed seed reproducibility, labels and benchmark metrics.
 - `test_mcp.py` — quadratic funding, treasury snapshot, audit and tranche eligibility.
 - `test_permissions.py` — 200/403 matrix for citizen, auditor, national admin and agent.
@@ -334,4 +337,4 @@ Planned minimum test set (pytest / pytest-django):
 
 Based on the official DS2 starter template by **Chaouki Bayoudhi** (ISG Tunis):
 [`tunisovereign-ds2-starter-template`](https://github.com/ChaoukiBayoudhi/tunisovereign-ds2-starter-template).
-The original README is preserved in [`READMEBayoudhi.md`](./READMEBayoudhi.md).
+The original README is preserved in [`README_Prof.md`](./README_Prof.md).
