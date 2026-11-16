@@ -82,7 +82,8 @@ Detailed diagrams: [`docs/uml.md`](docs/uml.md) (class model and proposal-to-pay
 baladiya-trust/
 ├── agent/
 │   ├── langgraph_agent.py          # LangGraph StateGraph (to replace starter sequential function)
-│   └── skills/                     # 3 modular skills + pytest
+│   │   └── skills/                 # 3 modular skills + pytest
+│   │       └── darja_clusterer.py  # Week 2: Groq normalization + TF-IDF clustering of proposals
 ├── backend/tunisovereign_core/
 │   ├── models.py                   # Track 4 domain models
 │   ├── views.py                    # DRF ViewSets, JWT views, Darja webhook
@@ -143,6 +144,7 @@ are still Track 1 stubs and are being adapted next.
 | Simulator + anomaly injection + labels CSV | Done | Guide §5.6; fixed seed, FR/Darja duplicates, sybil bursts, S-curve, reused photos |
 | ML sybil/progress/photo detectors + P/R/F1 | Done | Guide §5.7; z-score sybil, duplicate hash, rolling lag; P/R/F1 = 1.0 on synthetic data |
 | Detectors wired to Django signals (`AnomalyEvent` auto-written) | Done | Week 2; `post_save` on `MilestoneReport` (lag + duplicate photo) and `Vote` (sybil, 60 s cooldown); covers REST, gRPC and simulator paths |
+| `DarjaProposalClustererSkill` (Groq normalization + embeddings) | Done | Week 2; gpt-oss-120b canonicalizes Darja/Arabizi/Arabic/FR in one batch, TF-IDF (1,2)-grams + cosine union-find; live on simulator data: **P=1.00, R=0.96, F1=0.98** |
 | `BaladiyaTreasuryMCP` resources and tools | Done | Guide §5.8; treasury + audit resources, QF, treasury and tranche tools |
 | 3 skills with pytest | Not started | Guide §5.9 |
 | LangGraph `StateGraph` + PostgresSaver + interrupt | Not started | Guide §5.10 |
@@ -150,7 +152,7 @@ are still Track 1 stubs and are being adapted next.
 | Dashboard (map, charts, agent trace, tx verifier) | Not started | Guide §5.12 |
 | Django Channels SSE/WebSocket + n8n alerts | Not started | Guide §5.12 |
 | Docker Compose: backend + grpc + corrected hosts | Not started | Guide §5.12 |
-| Tests, UML, slides, video, archive | In progress | 43 tests passing; UML done; slides, video and archive pending |
+| Tests, UML, slides, video, archive | In progress | 49 tests passing; UML done; slides, video and archive pending |
 
 ### Verified locally
 
@@ -160,6 +162,7 @@ are still Track 1 stubs and are being adapted next.
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
 | Anomaly signals | Saving a lagging/reused-photo `MilestoneReport` or a sybil `Vote` burst auto-writes one `AnomalyEvent` (REST, gRPC and simulator paths); healthy rows write none |
+| Proposal clusterer (live Groq, 200 proposals) | One gpt-oss-120b batch canonicalizes 98 unique Darja/Arabizi/Arabic/FR phrasings; clustering: **P=1.00, R=0.96, F1=0.98** vs (category, locality) ground truth; deterministic offline fallback mode tested with 49 passing tests |
 | Simulator (seed 42, 200 proposals) | 50 duplicates, 4,722 votes (400 sybil), 2,400 milestones (367 lagging, 4 reused photos) |
 | ML benchmark on simulator labels | Votes, progress lag, duplicate photos and combined: **P/R/F1 = 1.0** |
 | Week 1 integration | register `201` → token `200` → proposal `201` → GraphQL `200` → gRPC `accepted_count=1` |
@@ -198,7 +201,7 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Z-score sybil detector + rolling z-score + deterministic lag and duplicate-photo rules.
 - [x] Wire detectors to Django signals/tasks writing `AnomalyEvent`.
 - [x] Implement `BaladiyaTreasuryMCP` (2 resources, 3 tools), unit-tested; MCP Inspector run pending.
-- [ ] Implement `DarjaProposalClustererSkill` with Groq normalization + embeddings.
+- [x] Implement `DarjaProposalClustererSkill` with Groq normalization + embeddings.
 - [ ] Implement `QuadraticFundingMathSkill` and `ZKSoulboundResidencyVoterSkill` with tests.
 - [ ] Stream milestones over gRPC; verify anomalies appear in DB and GraphQL. Tag `v0.2`.
 
@@ -294,12 +297,13 @@ dashboard services will be added in week 4 (Guide §5.12).
 
 ## Tests
 
-Run the tests with `pytest` (**43 tests passing**):
+Run the tests with `pytest` (**49 tests passing**):
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
 - `test_ml_anomaly.py` — sybil burst, normal traffic, duplicate photo and lag severity.
 - `test_signals.py` — `post_save` signals auto-write `AnomalyEvent` rows: lagging milestone, reused photo, sybil burst (single event + cooldown), healthy rows write none, gRPC path records exactly once.
+- `test_darja_clusterer.py` — clusterer: offline fallback mode, mocked-Groq cross-language merging, single-link transitivity, simulator benchmark (P/R/F1 ≥ 0.95), DB persistence (`cluster_id` + MERGED status).
 - `test_simulator.py` — fixed seed reproducibility, labels and benchmark metrics.
 - `test_mcp.py` — quadratic funding, treasury snapshot, audit and tranche eligibility.
 - `test_permissions.py` — 200/403 matrix for citizen, auditor, national admin and agent.
