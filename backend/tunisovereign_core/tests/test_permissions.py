@@ -9,7 +9,7 @@ from backend.tunisovereign_core.models import Municipality, Proposal, Stakeholde
 def _user(username: str, role: str) -> StakeholderUser:
     return StakeholderUser.objects.create_user(
         username=username,
-        password="test-pass-123",
+        password="TestPass2026!",
         role=role,
     )
 
