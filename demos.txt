@@ -22,6 +22,32 @@ Regles :
 - AGENT_SERVICE : acces machine-a-machine (gRPC/HMAC), pas d'API web.
 
 ----------------------------------------------------------------
+ 1b. MATRICE COMPLETE 200/403 PAR ROLE (GET, verifie en live)
+----------------------------------------------------------------
+
+Endpoint (GET)      | CITIZEN | AUDITOR | ADMIN | AGENT
+--------------------+---------+---------+-------+-------
+/anomalies/         |   403   |   200   |  200  |  403
+/proposals/         |   200   |   200   |  200  |  200
+/votes/             |   200   |   200   |  200  |  200
+/municipalities/    |   200   |   200   |  200  |  200
+/milestones/        |   200   |   200   |  200  |  200
+/tranches/          |   200   |   200   |  200  |  200
+/zk-receipts/       |   200   |   200   |  200  |  200
+
+Endpoint (POST)     | CITIZEN | AUDITOR | ADMIN | AGENT
+--------------------+---------+---------+-------+-------
+/proposals/         |   201   |   403   |  403  |  403
+/votes/             |   201   |   403   |  403  |  403
+/milestones/        |   403   |   201   |  201  |  201
+/tranches/          |   403   |   201   |  201  |  403
+/anomalies/         |   405   |   405   |  405  |  405  (lecture seule)
+/municipalities/    |   405   |   405   |  405  |  405  (lecture seule)
+
+Non connecte (aucun role) : 401 sur toutes les URLs ci-dessus.
+
+
+----------------------------------------------------------------
  2. DEMARRER LE SERVEUR
 ----------------------------------------------------------------
 
