@@ -74,6 +74,76 @@ Non connecte (aucun role) : 401 sur toutes les URLs ci-dessus.
 5) Repeter avec demo_admin (200) et demo_agent (403).
 
 ----------------------------------------------------------------
+ 3b. PARCOURS COMPLET PAR ROLE (apres connexion, tout en FR)
+----------------------------------------------------------------
+Base : http://127.0.0.1:8000
+
+=== A. demo_citizen (CITIZEN) ===
+  /health/                              200  (public)
+  /api/v1/municipalities/               200
+  /api/v1/municipalities/?governorate=Kasserine   200 (filtre)
+  /api/v1/proposals/                    200  (lecture)
+  /api/v1/proposals/?search=route       200  (recherche)
+  /api/v1/proposals/<id>/               200  (detail, ex: /2/)
+  /api/v1/proposals/ + POST             201  (creation, Kasserine uniquement)
+  /api/v1/proposals/<id>/ + PATCH       403  (interdit de modifier)
+  /api/v1/proposals/<id>/ + DELETE      403  (interdit de supprimer)
+  /api/v1/proposals/ + POST (autre muni) 403  (hors municipalite)
+  /api/v1/votes/                        200  (lecture)
+  /api/v1/votes/ + POST                 201  (voter, sa municipalite)
+  /api/v1/milestones/                   200  (lecture seulement)
+  /api/v1/milestones/ + POST            403  (interdit, formule absente)
+  /api/v1/tranches/                     200  (lecture seulement)
+  /api/v1/tranches/ + POST              403  (interdit)
+  /api/v1/zk-receipts/                  200  (lecture)
+  /api/v1/anomalies/                    403  (INTERDIT)
+  /graphql/ + { anomalies { id } }      erreur "Auditor role required"
+  /admin/                               refuse (non superuser)
+
+=== B. demo_auditor (MUNICIPAL_AUDITOR) ===
+  /health/                              200  (public)
+  /api/v1/anomalies/                    200  (sa specialite : voir les anomalies)
+  /api/v1/anomalies/<id>/               200  (detail)
+  /api/v1/anomalies/ + POST             405  (lecture seule)
+  /api/v1/milestones/                   200
+  /api/v1/milestones/ + POST            201  (valider les jalons)
+  /api/v1/tranches/                     200
+  /api/v1/tranches/ + POST              201  (liberer les tranches)
+  /api/v1/municipalities/               200
+  /api/v1/proposals/                    200  (lecture)
+  /api/v1/proposals/ + POST             403  (INTERDIT : il ne propose pas)
+  /api/v1/votes/                        200  (lecture)
+  /api/v1/votes/ + POST                 403  (INTERDIT : il ne vote pas)
+  /api/v1/zk-receipts/                  200
+  /admin/                               refuse (non superuser)
+
+=== C. demo_admin (NATIONAL_ADMIN) ===
+  Comme l'auditeur (meme codes sur toutes les URLs) :
+  /api/v1/anomalies/                    200
+  /api/v1/milestones/ + POST            201
+  /api/v1/tranches/ + POST              201
+  /api/v1/proposals/ + POST             403
+  /api/v1/votes/ + POST                 403
+  /api/v1/municipalities/               200
+  /api/v1/zk-receipts/                  200
+  Different de l'auditeur : role NATIONAL_ACCES global,
+  toutes municipalites (l'auditeur est limite au plan technique).
+
+=== D. demo_agent (AGENT_SERVICE) ===
+  /api/v1/proposals/                    200  (lecture)
+  /api/v1/votes/                        200  (lecture)
+  /api/v1/milestones/                   200
+  /api/v1/milestones/ + POST            201  (agent IA : rapporter les jalons)
+  /api/v1/tranches/ + POST              403  (INTERDIT)
+  /api/v1/anomalies/                    403  (INTERDIT)
+  /api/v1/municipalities/               200
+  /api/v1/zk-receipts/                  200
+  Role prevu pour la machine : gRPC, MCP, HMAC (pas d'usage humain).
+
+Rappel codes : 200 OK | 201 cree | 401 non connecte | 403 interdit
+               | 405 methode refusee | 404 introuvable.
+
+----------------------------------------------------------------
  4. URLS A TESTER (liste complete)
 ----------------------------------------------------------------
 
