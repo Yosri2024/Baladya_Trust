@@ -28,3 +28,7 @@ broadcast/
 .vscode/
 .idea/
 *.swp
+
+# Postman workspace local
+postman/
+.postman/
