@@ -48,15 +48,55 @@ Regles :
 5) Repeter avec demo_admin (200) et demo_agent (403).
 
 ----------------------------------------------------------------
- 4. URLS A TESTER
+ 4. URLS A TESTER (liste complete)
 ----------------------------------------------------------------
 
-  http://127.0.0.1:8000/api/v1/anomalies/       liste des anomalies
-  http://127.0.0.1:8000/api/v1/proposals/       propositions
-  http://127.0.0.1:8000/api/v1/votes/           votes
-  http://127.0.0.1:8000/api/v1/municipalities/  municipalites
-  http://127.0.0.1:8000/admin/                  Django admin
-  http://127.0.0.1:8000/graphql/                API GraphQL
+Base : http://127.0.0.1:8000  (toujours un slash final "/")
+
+--- Public (sans connexion) ---
+  /health/                              GET  -> 200 {"status":"ok"}
+  /api-auth/login/                      page de connexion navigateur
+  /api/auth/register/                   POST -> cree un compte CITIZEN (201)
+  /api/auth/token/                      POST -> JWT (200) ; 401 si mauvais mot de passe
+  /api/auth/token/refresh/              POST -> nouveau access token
+
+--- Lecture seule : tout utilisateur connecte (200) ---
+  /api/v1/municipalities/               GET  -> 200 ; POST impossible (405)
+  /api/v1/zk-receipts/                  GET  -> 200 (tous roles)
+  /api/v1/proposals/                    GET  -> 200 (tous roles)
+  /api/v1/votes/                        GET  -> 200 (tous roles)
+  /api/v1/milestones/                   GET  -> 200 (tous roles)
+  /api/v1/tranches/                     GET  -> 200 (tous roles)
+
+--- Ecriture (POST) selon le role ---
+  /api/v1/proposals/                    CITIZEN -> 201
+                                        AUDITOR/ADMIN/AGENT -> 403
+  /api/v1/votes/                        CITIZEN -> 201
+                                        AUDITOR/ADMIN/AGENT -> 403
+  /api/v1/milestones/                   AUDITOR/ADMIN/AGENT -> 201
+                                        CITIZEN -> 403
+  /api/v1/tranches/                     AUDITOR/ADMIN -> 201
+                                        CITIZEN/AGENT -> 403
+
+--- Reserve auditor/admin (GET inclus) ---
+  /api/v1/anomalies/                    AUDITOR/ADMIN -> 200
+                                        CITIZEN/AGENT -> 403
+                                        (lecture seule, pas de POST)
+  (non connecte -> 401)
+
+--- Filtres et detail (remplacer <id>) ---
+  /api/v1/proposals/<id>/               detail d'une proposition
+  /api/v1/proposals/?municipality=Kasserine
+  /api/v1/proposals/?search=route       recherche plein texte
+  /api/v1/votes/?proposal=<id>          votes d'une proposition
+  /api/v1/milestones/?proposal=<id>     jalons d'une proposition
+  /api/v1/municipalities/?governorate=Kasserine
+
+--- Autres interfaces ---
+  /admin/                               Django admin (superuser requis)
+  /graphql/                             API GraphQL (IDE Strawberry)
+  /api/v1/darja-intent/                 POST webhook agent (usage interne)
+
 
 ----------------------------------------------------------------
  5. LANCER LES TESTS AUTOMATIQUES (22 tests)
