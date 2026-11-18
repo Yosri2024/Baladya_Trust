@@ -136,7 +136,7 @@ Week 3 is implemented in code: `agent/langgraph_agent.py` is a real `StateGraph`
 edges, `interrupt_before=["settle"]`, PostgresSaver checkpoints and auditor approve/reject helpers;
 `contracts/BaladiyaLedger.sol` adds the tranche ledger and soulbound voter registry, with
 `deploy.py`, salted ZK commitments and a Web3.py client. The full pytest suite passes
-(**77 tests**). Still pending: the Streamlit dashboard, Channels consumers/n8n alerts and the
+(**81 tests**). Still pending: the Streamlit dashboard, Channels consumers/n8n alerts and the
 one-command Docker Compose; the Foundry suite is included but `forge` is not installed on this
 machine.
 
@@ -167,15 +167,16 @@ machine.
 | Dashboard (map, charts, agent trace, tx verifier) | Not started | `dashboard/` is still the starter stub |
 | Django Channels SSE/WebSocket + n8n alerts | Not started | Channels/Redis configured; consumers and n8n alerts pending |
 | Docker Compose: backend + grpc + corrected hosts | Not started | Compose still starts db/redis/anvil/dashboard/n8n only |
-| Tests, UML, slides, video, archive | In progress | 77 tests passing; UML done; slides, video and archive pending |
+| Tests, UML, slides, video, archive | In progress | 81 tests passing; UML done; slides, video and archive pending |
 
 ### Verified locally
 
 | Check | Result |
 | :--- | :--- |
-| Pytest suite | **77 passed** |
+| Pytest suite | **81 passed** |
 | LangGraph routing | 10/10: nominal pauses at the human gate then releases on approval; 25-point lag → `HELD`, no tx; rejection → no tx; contract revert recorded |
 | ZK commitment + ABI | 5/5: 66-char deterministic commitment, evidence bound, ±20-point range, embedded ABI matches `BaladiyaLedger.sol` |
+| Ollama intent fallback | Live `qwen2.5:0.5b`: Darja/FR intents classified correctly; weak-model labels corrected by the deterministic heuristic |
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
 | Anomaly signals | Saving a lagging/reused-photo `MilestoneReport` or a sybil `Vote` burst auto-writes one `AnomalyEvent` (REST, gRPC and simulator paths); healthy rows write none |
@@ -226,8 +227,7 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 ### Week 3 — LangGraph and blockchain/ZK (Nov 25–Dec 1)
 
 - [x] Build the real `StateGraph` with conditional edges and domain nodes.
-- [x] Replace stubs with Groq JSON + Pydantic intent parsing and a deterministic heuristic fallback.
-- [ ] Ollama fallback (not wired yet; Groq + heuristic are active).
+- [x] Groq JSON + Pydantic intent parsing, local Ollama fallback and deterministic heuristic guard (Groq → Ollama → rules).
 - [x] Add PostgresSaver checkpointing and `interrupt_before=["settle"]`.
 - [x] Auditor approve/reject resume helpers; every run persisted in `AgentLoopExecution`.
 - [x] Write `BaladiyaLedger.sol` + Foundry tests + `deploy.py` (run `forge test` where Foundry is installed).
@@ -318,7 +318,7 @@ week 4 (Guide §5.12). The dashboard container still serves the starter stub.
 
 ## Tests
 
-Run the tests with `pytest` (**77 tests passing**):
+Run the tests with `pytest` (**81 tests passing**):
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
@@ -331,6 +331,7 @@ Run the tests with `pytest` (**77 tests passing**):
 - `test_permissions.py` — 200/403 matrix for citizen, auditor, national admin and agent.
 - `test_integration.py` — register → login → proposal → GraphQL → signed gRPC packet.
 - `test_security_week1.py` — GraphQL auth, password validation, residency and pagination regressions.
+- `agent/tests/test_intent_fallback.py` — Groq missing/failing → Ollama; unknown intents normalized; weak-model labels corrected by the heuristic; Ollama down → heuristic.
 - `agent/tests/test_langgraph_agent.py` — routing with fake deps: human gate before `settle`, approval/rejection, 25-point lag → `HELD`, budget capping, merged/missing evidence holds and contract reverts.
 - `contracts/tests/test_zk_and_abi.py` — 66-char deterministic commitments, salt/thread/evidence binding, ±20-point range rule and embedded ABI vs `BaladiyaLedger.sol`.
 

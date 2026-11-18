@@ -23,6 +23,7 @@ routing logic is unit-tested without Django, Postgres, a node or an API key.
 """
 from __future__ import annotations
 
+import json
 import logging
 import operator
 import os
@@ -112,26 +113,89 @@ def heuristic_parse_intent(text: str) -> dict:
     return {"intent": intent, "project_code": match.group(0) if match else "", "source": "heuristic"}
 
 
+_INTENT_SYSTEM_PROMPT = (
+    "You extract the intent of a Tunisian municipal message (Darja, Arabizi, Arabic or French).\n"
+    "TRANCHE_REQUEST: asks to release or pay a tranche (khlass, tranche, paiement, flous, payment).\n"
+    "STATUS_QUERY: asks about progress (etat, avancement, win wsal, status).\n"
+    "COMPLAINT: reports a problem (plainte, mochkla, probleme).\n"
+    "OTHER: anything else.\n"
+    "Return exactly one intent and the project code if present (pattern SIM-0001), "
+    "otherwise an empty project_code."
+)
+
+_INTENT_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "intent": {"type": "string", "enum": sorted(_KNOWN_INTENTS)},
+        "project_code": {"type": "string"},
+    },
+    "required": ["intent", "project_code"],
+}
+
+
+def _validate_intent(raw: str, source: str) -> dict:
+    """Parse a model JSON reply with Pydantic and keep only known intents."""
+    from pydantic import BaseModel, field_validator
+
+    class ParsedIntent(BaseModel):
+        intent: str
+        project_code: str = ""
+
+        @field_validator("intent")
+        @classmethod
+        def _known(cls, value: str) -> str:
+            return value if value in _KNOWN_INTENTS else "OTHER"
+
+    parsed = ParsedIntent(**json.loads(re.search(r"\{.*\}", raw, re.S).group(0)))
+    data = parsed.model_dump()
+    data["source"] = source
+    return data
+
+
+def ollama_parse_intent(text: str) -> dict:
+    """Local Ollama fallback (same JSON contract); any failure falls back to the heuristic."""
+    if not text:
+        return heuristic_parse_intent(text)
+    base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    model = os.getenv("OLLAMA_MODEL", "qwen2.5:0.5b")
+    try:
+        import requests
+
+        response = requests.post(
+            f"{base_url}/api/chat",
+            json={
+                "model": model,
+                "stream": False,
+                "format": _INTENT_JSON_SCHEMA,
+                "options": {"temperature": 0},
+                "messages": [
+                    {"role": "system", "content": _INTENT_SYSTEM_PROMPT},
+                    {"role": "user", "content": text},
+                ],
+            },
+            timeout=float(os.getenv("OLLAMA_TIMEOUT", "60")),
+        )
+        response.raise_for_status()
+        data = _validate_intent(response.json()["message"]["content"], "ollama")
+        fallback = heuristic_parse_intent(text)
+        if not data["project_code"]:
+            data["project_code"] = fallback["project_code"]
+        if fallback["intent"] != "OTHER" and fallback["intent"] != data["intent"]:
+            data["intent"] = fallback["intent"]
+            data["source"] = "ollama+heuristic"
+        return data
+    except Exception as exc:
+        logger.warning("Ollama intent parsing failed (%s); using heuristic", exc)
+        return heuristic_parse_intent(text)
+
+
 def groq_parse_intent(text: str) -> dict:
-    """Groq JSON parse validated by Pydantic; any failure falls back to the heuristic."""
+    """Groq JSON parse validated by Pydantic; failure falls back to Ollama, then the heuristic."""
     api_key = os.getenv("GROQ_API_KEY", "")
     if not text or not api_key or "your_free" in api_key:
-        return heuristic_parse_intent(text)
+        return ollama_parse_intent(text)
     try:
-        import json
-
         from groq import Groq
-        from pydantic import BaseModel, field_validator
-
-        class ParsedIntent(BaseModel):
-            intent: str
-            project_code: str = ""
-
-            @field_validator("intent")
-            @classmethod
-            def _known(cls, value: str) -> str:
-                return value if value in _KNOWN_INTENTS else "OTHER"
-
         from agent.skills.darja_clusterer import DEFAULT_GROQ_MODEL
 
         reply = Groq(api_key=api_key).chat.completions.create(
@@ -139,24 +203,17 @@ def groq_parse_intent(text: str) -> dict:
             temperature=0,
             max_tokens=400,
             messages=[
-                {"role": "system", "content": (
-                    "Extract the intent of a Tunisian municipal message written in Darja, "
-                    "Arabizi, Arabic or French. Reply ONLY with JSON: "
-                    '{"intent": "TRANCHE_REQUEST|STATUS_QUERY|COMPLAINT|OTHER", '
-                    '"project_code": "<code like SIM-0001 or empty>"}')},
+                {"role": "system", "content": _INTENT_SYSTEM_PROMPT},
                 {"role": "user", "content": text},
             ],
         )
-        raw = reply.choices[0].message.content
-        parsed = ParsedIntent(**json.loads(re.search(r"\{.*\}", raw, re.S).group(0)))
-        data = parsed.model_dump()
-        data["source"] = "groq"
+        data = _validate_intent(reply.choices[0].message.content, "groq")
         if not data["project_code"]:
             data["project_code"] = heuristic_parse_intent(text)["project_code"]
         return data
     except Exception:
-        logger.exception("Groq intent parsing failed; using heuristic")
-        return heuristic_parse_intent(text)
+        logger.exception("Groq intent parsing failed; trying Ollama")
+        return ollama_parse_intent(text)
 
 
 # ----------------------------------------------------------------------------
