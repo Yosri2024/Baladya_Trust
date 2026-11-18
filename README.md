@@ -81,10 +81,11 @@ Detailed diagrams: [`docs/uml.md`](docs/uml.md) (class model and proposal-to-pay
 ```text
 baladiya-trust/
 ├── agent/
-│   ├── langgraph_agent.py          # LangGraph StateGraph (to replace starter sequential function)
-│   │   └── skills/                 # 3 modular skills + pytest
-│   │       ├── darja_clusterer.py  # Week 2: Groq normalization + TF-IDF clustering of proposals
-│   │       └── baladiya_skills.py  # Week 2: quadratic funding math + ZK soulbound voter
+│   ├── langgraph_agent.py          # Real LangGraph StateGraph + PostgresSaver + human gate
+│   ├── skills/                     # 3 modular skills
+│   │   ├── darja_clusterer.py      # Groq normalization + TF-IDF clustering of proposals
+│   │   └── baladiya_skills.py      # Quadratic funding math + ZK soulbound voter
+│   └── tests/                      # pytest: clusterer, QF/ZK, LangGraph routing
 ├── backend/tunisovereign_core/
 │   ├── models.py                   # Track 4 domain models
 │   ├── views.py                    # DRF ViewSets, JWT views, Darja webhook
@@ -96,8 +97,13 @@ baladiya-trust/
 │   └── signals.py                  # post_save hooks: MilestoneReport/Vote → AnomalyEvent
 ├── config/                         # Django project (settings, ASGI, root URLs)
 ├── contracts/
-│   ├── TuniSovereignLedger.sol     # Starter ledger; BaladiyaLedger.sol planned
-│   └── web3_zk_client.py           # Web3.py client; real transactions pending
+│   ├── BaladiyaLedger.sol          # Tranche releases + soulbound voter registry
+│   ├── TuniSovereignLedger.sol     # Starter ledger kept for reference
+│   ├── deploy.py                   # Anvil/testnet deployment
+│   ├── zk_commitment.py            # Salted SHA-256 tranche commitments
+│   ├── web3_zk_client.py           # Web3.py release/verify client
+│   ├── test/BaladiyaLedger.t.sol   # Foundry tests
+│   └── tests/                      # pytest: commitment + ABI consistency
 ├── dashboard/                      # Streamlit command center
 ├── docs/uml.md                     # Class and proposal-to-payout sequence diagrams
 ├── grpc_service/                   # gRPC servicer + generated stubs
@@ -115,17 +121,24 @@ baladiya-trust/
 
 ## Current status
 
-_Last updated: 2026-11-16_
+_Last updated: 2026-11-18_
 
 The repository now has a runnable Django foundation for Baladiya-Trust: Track 4 models are migrated
 on PostgreSQL (initial migration `0001_initial` applied and verified), JWT authentication and
 role-based permissions are wired, REST + GraphQL + gRPC are live, the simulator/ML anomaly baseline
 produces labeled data, and `BaladiyaTreasuryMCP` exposes the treasury and audit domain. Week 1 is
 complete and tagged `v0.1`; the review fixes add GraphQL JWT auth, auditor-only raw votes,
-password validation, municipality residency checks and REST pagination. Week 2 is underway:
-the ML detectors are wired to Django `post_save` signals, so every saved `MilestoneReport`
-or `Vote` (REST, gRPC or simulator) automatically writes an `AnomalyEvent`. The remaining starter modules (skills, LangGraph, contracts, dashboard)
-are still Track 1 stubs and are being adapted next.
+password validation, municipality residency checks and REST pagination. Week 2 is complete: the ML
+detectors are wired to Django `post_save` signals, so every saved `MilestoneReport` or `Vote`
+(REST, gRPC or simulator) automatically writes an `AnomalyEvent`.
+
+Week 3 is implemented in code: `agent/langgraph_agent.py` is a real `StateGraph` with conditional
+edges, `interrupt_before=["settle"]`, PostgresSaver checkpoints and auditor approve/reject helpers;
+`contracts/BaladiyaLedger.sol` adds the tranche ledger and soulbound voter registry, with
+`deploy.py`, salted ZK commitments and a Web3.py client. The full pytest suite passes
+(**77 tests**). Still pending: the Streamlit dashboard, Channels consumers/n8n alerts and the
+one-command Docker Compose; the Foundry suite is included but `forge` is not installed on this
+machine.
 
 | Area | Status | Notes |
 | :--- | :---: | :--- |
@@ -133,7 +146,7 @@ are still Track 1 stubs and are being adapted next.
 | Environment check | Done | Python 3.14.10, Docker 29.9.3, Compose v5.5.1 |
 | Python venv + dependencies | Done | `.venv` recreated; imports verified; no torch/CUDA |
 | Docker Postgres + Redis | Done | `postgres:16-alpine`, `redis:7-alpine` running |
-| `sentence-transformers` | Deferred | Pulls PyTorch + CUDA (~several GB); TF-IDF fallback planned for week 2 |
+| `sentence-transformers` | Deferred | Pulls PyTorch + CUDA (~several GB); TF-IDF fallback is in use |
 | `mcp` dependency | Pinned `<2` | Guide uses the 1.x `FastMCP` API (`mcp.server.fastmcp`) |
 | Django project scaffold (`config/`, `manage.py`, apps, migrations) | Done | Guide §5.1 |
 | Track 4 models (`Municipality`, `Proposal`, `Vote`, `MilestoneReport`, `Tranche`, …) | Done | Guide §5.2; initial migration applied |
@@ -148,19 +161,21 @@ are still Track 1 stubs and are being adapted next.
 | `DarjaProposalClustererSkill` (Groq normalization + embeddings) | Done | Week 2; gpt-oss-120b canonicalizes Darja/Arabizi/Arabic/FR in one batch, TF-IDF (1,2)-grams + cosine union-find; live on simulator data: **P=1.00, R=0.96, F1=0.98** |
 | `QuadraticFundingMathSkill` + `ZKSoulboundResidencyVoterSkill` | Done | Week 2; pure deterministic skills (no LLM): (Σ√cᵢ)² − Σcᵢ capped by pool, locked to the MCP implementation by test; salted SHA-256 residency commitment (66 chars) + soulbound token, same-salt/different-salt/verify roundtrip tested |
 | `BaladiyaTreasuryMCP` resources and tools | Done | Guide §5.8; treasury + audit resources, QF, treasury and tranche tools |
-| 3 skills with pytest | Not started | Guide §5.9 |
-| LangGraph `StateGraph` + PostgresSaver + interrupt | Not started | Guide §5.10 |
-| `BaladiyaLedger.sol` + Foundry tests + real Web3.py | Not started | Guide §5.11 |
-| Dashboard (map, charts, agent trace, tx verifier) | Not started | Guide §5.12 |
-| Django Channels SSE/WebSocket + n8n alerts | Not started | Guide §5.12 |
-| Docker Compose: backend + grpc + corrected hosts | Not started | Guide §5.12 |
-| Tests, UML, slides, video, archive | In progress | 62 tests passing; UML done; slides, video and archive pending |
+| 3 skills with pytest | Done | `agent/tests/`: Darja clusterer, quadratic funding/ZK and LangGraph routing suites |
+| LangGraph `StateGraph` + PostgresSaver + interrupt | Done | Conditional graph, `interrupt_before=["settle"]`, auditor approve/reject; PostgresSaver by default, MemorySaver in the 10 routing tests |
+| `BaladiyaLedger.sol` + Foundry tests + real Web3.py | Done | Ledger + soulbound voter registry, `deploy.py`, salted ZK commitments, Web3.py client; Foundry suite included (`forge` absent on this machine) |
+| Dashboard (map, charts, agent trace, tx verifier) | Not started | `dashboard/` is still the starter stub |
+| Django Channels SSE/WebSocket + n8n alerts | Not started | Channels/Redis configured; consumers and n8n alerts pending |
+| Docker Compose: backend + grpc + corrected hosts | Not started | Compose still starts db/redis/anvil/dashboard/n8n only |
+| Tests, UML, slides, video, archive | In progress | 77 tests passing; UML done; slides, video and archive pending |
 
 ### Verified locally
 
 | Check | Result |
 | :--- | :--- |
-| Pytest suite | **43 passed** |
+| Pytest suite | **77 passed** |
+| LangGraph routing | 10/10: nominal pauses at the human gate then releases on approval; 25-point lag → `HELD`, no tx; rejection → no tx; contract revert recorded |
+| ZK commitment + ABI | 5/5: 66-char deterministic commitment, evidence bound, ±20-point range, embedded ABI matches `BaladiyaLedger.sol` |
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
 | Anomaly signals | Saving a lagging/reused-photo `MilestoneReport` or a sybil `Vote` burst auto-writes one `AnomalyEvent` (REST, gRPC and simulator paths); healthy rows write none |
@@ -205,18 +220,21 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Implement `BaladiyaTreasuryMCP` (2 resources, 3 tools), unit-tested; MCP Inspector run pending.
 - [x] Implement `DarjaProposalClustererSkill` with Groq normalization + embeddings.
 - [x] Implement `QuadraticFundingMathSkill` and `ZKSoulboundResidencyVoterSkill` with tests.
-- [ ] Stream milestones over gRPC; verify anomalies appear in DB and GraphQL. Tag `v0.2`.
+- [x] Stream milestones over gRPC; verify anomalies appear in DB and GraphQL.
+- [ ] Tag `v0.2`.
 
 ### Week 3 — LangGraph and blockchain/ZK (Nov 25–Dec 1)
 
-- [ ] Build `StateGraph` skeleton with conditional edges and stub nodes.
-- [ ] Replace stubs with Groq JSON + Pydantic, skills, MCP client, Ollama fallback.
-- [ ] Add PostgresSaver checkpointing and `interrupt_before=["settle"]`.
-- [ ] Test resume after process stop; persist every run in `AgentLoopExecution`.
-- [ ] Write `BaladiyaLedger.sol` + `forge test` + Anvil service + `deploy.py`.
-- [ ] Real Web3.py `releaseTranche`, receipts stored in `OnChainZKReceipt`, revert handling.
-- [ ] Residency commitment registration; reject duplicate voter commitments.
-- [ ] End-to-end nominal and blocked (25% lag) scenarios. Tag `v0.3`.
+- [x] Build the real `StateGraph` with conditional edges and domain nodes.
+- [x] Replace stubs with Groq JSON + Pydantic intent parsing and a deterministic heuristic fallback.
+- [ ] Ollama fallback (not wired yet; Groq + heuristic are active).
+- [x] Add PostgresSaver checkpointing and `interrupt_before=["settle"]`.
+- [x] Auditor approve/reject resume helpers; every run persisted in `AgentLoopExecution`.
+- [x] Write `BaladiyaLedger.sol` + Foundry tests + `deploy.py` (run `forge test` where Foundry is installed).
+- [x] Real Web3.py `releaseTranche`, receipts stored in `OnChainZKReceipt`, revert handling.
+- [x] Residency commitment registration; reject duplicate voter commitments.
+- [x] End-to-end nominal and blocked (25-point lag) scenarios.
+- [ ] Tag `v0.3`.
 
 ### Week 4 — Dashboard, automation, packaging (Dec 2–8)
 
@@ -294,12 +312,13 @@ mcp dev mcp_server/tunisovereign_mcp.py
 
 It needs PostgreSQL and applied migrations because it reads the Django models directly.
 
-Docker Compose currently starts the database services only; the backend, gRPC, Anvil, n8n and
-dashboard services will be added in week 4 (Guide §5.12).
+Docker Compose currently starts Postgres, Redis, Anvil, n8n and the dashboard container; the
+Django backend and gRPC server are still launched manually and will be added to Compose in
+week 4 (Guide §5.12). The dashboard container still serves the starter stub.
 
 ## Tests
 
-Run the tests with `pytest` (**62 tests passing**):
+Run the tests with `pytest` (**77 tests passing**):
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
@@ -312,6 +331,8 @@ Run the tests with `pytest` (**62 tests passing**):
 - `test_permissions.py` — 200/403 matrix for citizen, auditor, national admin and agent.
 - `test_integration.py` — register → login → proposal → GraphQL → signed gRPC packet.
 - `test_security_week1.py` — GraphQL auth, password validation, residency and pagination regressions.
+- `agent/tests/test_langgraph_agent.py` — routing with fake deps: human gate before `settle`, approval/rejection, 25-point lag → `HELD`, budget capping, merged/missing evidence holds and contract reverts.
+- `contracts/tests/test_zk_and_abi.py` — 66-char deterministic commitments, salt/thread/evidence binding, ±20-point range rule and embedded ABI vs `BaladiyaLedger.sol`.
 
 Planned minimum test set (pytest / pytest-django):
 
