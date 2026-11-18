@@ -132,7 +132,7 @@ password validation, municipality residency checks and REST pagination. Week 2 i
 detectors are wired to Django `post_save` signals, so every saved `MilestoneReport` or `Vote`
 (REST, gRPC or simulator) automatically writes an `AnomalyEvent`.
 
-Week 3 is implemented in code: `agent/langgraph_agent.py` is a real `StateGraph` with conditional
+Week 3 is complete and tagged `v0.3`: `agent/langgraph_agent.py` is a real `StateGraph` with conditional
 edges, `interrupt_before=["settle"]`, PostgresSaver checkpoints and auditor approve/reject helpers;
 `contracts/BaladiyaLedger.sol` adds the tranche ledger and soulbound voter registry, with
 `deploy.py`, salted ZK commitments and a Web3.py client. The full pytest suite passes
@@ -212,7 +212,7 @@ python manage.py showmigrations tunisovereign_core
 
 Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial`.
 
-### Week 2 — Simulator, ML, MCP and skills (Nov 18–24)
+### Week 2 — Simulator, ML, MCP and skills (Nov 18–24) — complete
 
 - [x] Simulator: proposals in French/Darja with duplicates, votes, S-curve milestones, fixed seed.
 - [x] Inject sybil bursts, progress lag > 20 points, reused photo hash; export CSV with labels.
@@ -222,9 +222,9 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Implement `DarjaProposalClustererSkill` with Groq normalization + embeddings.
 - [x] Implement `QuadraticFundingMathSkill` and `ZKSoulboundResidencyVoterSkill` with tests.
 - [x] Stream milestones over gRPC; verify anomalies appear in DB and GraphQL.
-- [ ] Tag `v0.2`.
+- [x] Tag `v0.2` (annotated, `33d7821`).
 
-### Week 3 — LangGraph and blockchain/ZK (Nov 25–Dec 1)
+### Week 3 — LangGraph and blockchain/ZK (Nov 25–Dec 1) — complete
 
 - [x] Build the real `StateGraph` with conditional edges and domain nodes.
 - [x] Groq JSON + Pydantic intent parsing, local Ollama fallback and deterministic heuristic guard (Groq → Ollama → rules).
@@ -234,7 +234,7 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Real Web3.py `releaseTranche`, receipts stored in `OnChainZKReceipt`, revert handling.
 - [x] Residency commitment registration; reject duplicate voter commitments.
 - [x] End-to-end nominal and blocked (25-point lag) scenarios.
-- [ ] Tag `v0.3`.
+- [x] Tag `v0.3` (annotated).
 
 ### Week 4 — Dashboard, automation, packaging (Dec 2–8)
 
