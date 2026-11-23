@@ -81,20 +81,22 @@ Detailed diagrams: [`docs/uml.md`](docs/uml.md) (class model and proposal-to-pay
 ```text
 baladiya-trust/
 ├── agent/
-│   ├── langgraph_agent.py          # Real LangGraph StateGraph + PostgresSaver + human gate
+│   ├── langgraph_agent.py          # StateGraph + PostgresSaver + human gate, Groq/Ollama parsing
 │   ├── skills/                     # 3 modular skills
 │   │   ├── darja_clusterer.py      # Groq normalization + TF-IDF clustering of proposals
 │   │   └── baladiya_skills.py      # Quadratic funding math + ZK soulbound voter
-│   └── tests/                      # pytest: clusterer, QF/ZK, LangGraph routing
+│   └── tests/                      # clusterer, QF/ZK, intent fallback, LangGraph routing
 ├── backend/tunisovereign_core/
-│   ├── models.py                   # Track 4 domain models
-│   ├── views.py                    # DRF ViewSets, JWT views, Darja webhook
+│   ├── models.py                   # Track 4 domain models + AgentLoopExecution
+│   ├── views.py                    # DRF ViewSets, JWT views, Darja webhook, agent approve/reject
 │   ├── serializers.py              # DRF serializers and validation
 │   ├── permissions.py              # Role-based permission classes
 │   ├── urls.py                     # REST router and auth routes
 │   ├── schema_graphql.py           # Strawberry schema + real DataLoader
-│   └── ml_anomaly.py               # Sybil z-score, duplicate hash, lag rule + P/R/F1
-│   └── signals.py                  # post_save hooks: MilestoneReport/Vote → AnomalyEvent
+│   ├── ml_anomaly.py               # Sybil z-score, duplicate hash, lag rule + P/R/F1
+│   ├── signals.py                  # post_save hooks: AnomalyEvent + live broadcast + n8n
+│   ├── realtime.py                 # Redis pub/sub fan-out and n8n alert helper
+│   └── stream.py                   # Channels WebSocket consumer + SSE endpoint
 ├── config/                         # Django project (settings, ASGI, root URLs)
 ├── contracts/
 │   ├── BaladiyaLedger.sol          # Tranche releases + soulbound voter registry
@@ -104,41 +106,47 @@ baladiya-trust/
 │   ├── web3_zk_client.py           # Web3.py release/verify client
 │   ├── test/BaladiyaLedger.t.sol   # Foundry tests
 │   └── tests/                      # pytest: commitment + ABI consistency
-├── dashboard/                      # Streamlit command center
+├── dashboard/                      # Streamlit command center + HTTP API client
 ├── docs/uml.md                     # Class and proposal-to-payout sequence diagrams
 ├── grpc_service/                   # gRPC servicer + generated stubs
 ├── mcp_server/                     # BaladiyaTreasuryMCP
 ├── protos/baladiya.proto           # Contract-first gRPC definition
 ├── simulator/                      # Reproducible Tunisian municipality simulator
-├── workflows/                      # n8n boundary workflow
-├── docker-compose.yml
+├── workflows/                      # n8n boundary workflow (Darja inbound + auditor alerts)
+├── docker-compose.yml              # db, redis, anvil, bootstrap, backend, grpc, dashboard, n8n
 ├── Dockerfile
 ├── requirements.txt
 ├── .env.example
+├── .dockerignore
 ├── README.md                       # This file
-└── README_Prof.md               # Original course starter README
+└── README_Prof.md                  # Original course starter README
 ```
 
 ## Current status
 
-_Last updated: 2026-11-18_
+_Last updated: 2026-11-23_
 
 The repository now has a runnable Django foundation for Baladiya-Trust: Track 4 models are migrated
 on PostgreSQL (initial migration `0001_initial` applied and verified), JWT authentication and
 role-based permissions are wired, REST + GraphQL + gRPC are live, the simulator/ML anomaly baseline
 produces labeled data, and `BaladiyaTreasuryMCP` exposes the treasury and audit domain. Week 1 is
 complete and tagged `v0.1`; the review fixes add GraphQL JWT auth, auditor-only raw votes,
-password validation, municipality residency checks and REST pagination. Week 2 is complete: the ML
-detectors are wired to Django `post_save` signals, so every saved `MilestoneReport` or `Vote`
-(REST, gRPC or simulator) automatically writes an `AnomalyEvent`.
+password validation, municipality residency checks and REST pagination.
 
-Week 3 is complete and tagged `v0.3`: `agent/langgraph_agent.py` is a real `StateGraph` with conditional
-edges, `interrupt_before=["settle"]`, PostgresSaver checkpoints and auditor approve/reject helpers;
-`contracts/BaladiyaLedger.sol` adds the tranche ledger and soulbound voter registry, with
-`deploy.py`, salted ZK commitments and a Web3.py client. The full pytest suite passes
-(**81 tests**). Still pending: the Streamlit dashboard, Channels consumers/n8n alerts and the
-one-command Docker Compose; the Foundry suite is included but `forge` is not installed on this
-machine.
+Week 2 is complete: the ML detectors are wired to Django `post_save` signals, so every saved
+`MilestoneReport` or `Vote` (REST, gRPC or simulator) automatically writes an `AnomalyEvent`, and
+the three deterministic/MCP skills are tested (tag `v0.2`).
+
+Week 3 is complete and tagged `v0.3`: `agent/langgraph_agent.py` is a real `StateGraph` with
+conditional edges, `interrupt_before=["settle"]`, PostgresSaver checkpoints and auditor
+approve/reject helpers; intent parsing tries Groq first, then local Ollama, then a deterministic
+heuristic. `contracts/BaladiyaLedger.sol` adds the tranche ledger and soulbound voter registry,
+with `deploy.py`, salted ZK commitments and a Web3.py client.
+
+Week 4 code is in place and the Python suites pass locally: the Streamlit command center, the
+agent approve/reject REST endpoints, Django Channels WebSocket/SSE events with n8n alerts, and
+the one-command Docker Compose stack (clean-machine run still pending). Remaining work is the
+demo video, slides and submission archive.
 
 | Area | Status | Notes |
 | :--- | :---: | :--- |
@@ -161,22 +169,19 @@ machine.
 | `DarjaProposalClustererSkill` (Groq normalization + embeddings) | Done | Week 2; gpt-oss-120b canonicalizes Darja/Arabizi/Arabic/FR in one batch, TF-IDF (1,2)-grams + cosine union-find; live on simulator data: **P=1.00, R=0.96, F1=0.98** |
 | `QuadraticFundingMathSkill` + `ZKSoulboundResidencyVoterSkill` | Done | Week 2; pure deterministic skills (no LLM): (Σ√cᵢ)² − Σcᵢ capped by pool, locked to the MCP implementation by test; salted SHA-256 residency commitment (66 chars) + soulbound token, same-salt/different-salt/verify roundtrip tested |
 | `BaladiyaTreasuryMCP` resources and tools | Done | Guide §5.8; treasury + audit resources, QF, treasury and tranche tools |
-| 3 skills with pytest | Done | `agent/tests/`: Darja clusterer, quadratic funding/ZK and LangGraph routing suites |
-| LangGraph `StateGraph` + PostgresSaver + interrupt | Done | Conditional graph, `interrupt_before=["settle"]`, auditor approve/reject; PostgresSaver by default, MemorySaver in the 10 routing tests |
-| `BaladiyaLedger.sol` + Foundry tests + real Web3.py | Done | Ledger + soulbound voter registry, `deploy.py`, salted ZK commitments, Web3.py client; Foundry suite included (`forge` absent on this machine) |
-| Dashboard (map, charts, agent trace, tx verifier) | Not started | `dashboard/` is still the starter stub |
-| Django Channels SSE/WebSocket + n8n alerts | Not started | Channels/Redis configured; consumers and n8n alerts pending |
-| Docker Compose: backend + grpc + corrected hosts | Not started | Compose still starts db/redis/anvil/dashboard/n8n only |
-| Tests, UML, slides, video, archive | In progress | 81 tests passing; UML done; slides, video and archive pending |
+| 3 skills with pytest | Done | `agent/tests/`: Darja clusterer, quadratic funding/ZK, intent fallback and LangGraph routing suites |
+| LangGraph `StateGraph` + PostgresSaver + interrupt | Done, verified locally | 9 nodes, replan loop, `interrupt_before=["settle"]`, `approve_and_resume`; 12 routing tests with faked deps |
+| `BaladiyaLedger.sol` + Foundry tests + real Web3.py | Done, verified locally | contract re-checks the 20-point lag rule; Foundry suite included (`forge` not installed on this machine); `contracts/deploy.py`; client has no fake-tx fallback |
+| Dashboard (map, charts, agent trace, tx verifier) | Done, verified locally | `dashboard/streamlit_command_center.py` + `dashboard/api.py` (JWT over HTTP, 5 offline tests) |
+| Django Channels SSE/WebSocket + n8n alerts | Done, verified locally | `ws://…/ws/live/` (first-message JWT auth), `GET /api/v1/stream/` (SSE), signals → n8n webhook; tests in `test_week4.py` |
+| Docker Compose: backend + grpc + corrected hosts | Done, clean-machine run pending | Python 3.12 base image (3.11 cannot install Django 6), db/redis/anvil/bootstrap/backend/grpc/dashboard/n8n services |
+| Tests, UML, slides, video, archive | In progress | **98 tests passing**; UML done; slides, video and archive pending |
 
 ### Verified locally
 
 | Check | Result |
 | :--- | :--- |
-| Pytest suite | **81 passed** |
-| LangGraph routing | 10/10: nominal pauses at the human gate then releases on approval; 25-point lag → `HELD`, no tx; rejection → no tx; contract revert recorded |
-| ZK commitment + ABI | 5/5: 66-char deterministic commitment, evidence bound, ±20-point range, embedded ABI matches `BaladiyaLedger.sol` |
-| Ollama intent fallback | Live `qwen2.5:0.5b`: Darja/FR intents classified correctly; weak-model labels corrected by the deterministic heuristic |
+| Pytest suite | **98 passed** (Postgres + Redis running locally) |
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
 | Anomaly signals | Saving a lagging/reused-photo `MilestoneReport` or a sybil `Vote` burst auto-writes one `AnomalyEvent` (REST, gRPC and simulator paths); healthy rows write none |
@@ -222,28 +227,28 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Implement `DarjaProposalClustererSkill` with Groq normalization + embeddings.
 - [x] Implement `QuadraticFundingMathSkill` and `ZKSoulboundResidencyVoterSkill` with tests.
 - [x] Stream milestones over gRPC; verify anomalies appear in DB and GraphQL.
-- [x] Tag `v0.2` (annotated, `33d7821`).
+- [x] Tag `v0.2` (annotated).
 
 ### Week 3 — LangGraph and blockchain/ZK (Nov 25–Dec 1) — complete
 
 - [x] Build the real `StateGraph` with conditional edges and domain nodes.
-- [x] Groq JSON + Pydantic intent parsing, local Ollama fallback and deterministic heuristic guard (Groq → Ollama → rules).
+- [x] Groq JSON + Pydantic intent parsing, local Ollama fallback and deterministic heuristic guard.
 - [x] Add PostgresSaver checkpointing and `interrupt_before=["settle"]`.
-- [x] Auditor approve/reject resume helpers; every run persisted in `AgentLoopExecution`.
-- [x] Write `BaladiyaLedger.sol` + Foundry tests + `deploy.py` (run `forge test` where Foundry is installed).
+- [x] Test resume after process stop; persist every run in `AgentLoopExecution`.
+- [x] Write `BaladiyaLedger.sol` + `forge test` + Anvil service + `deploy.py` (run `forge test` where Foundry is installed).
 - [x] Real Web3.py `releaseTranche`, receipts stored in `OnChainZKReceipt`, revert handling.
 - [x] Residency commitment registration; reject duplicate voter commitments.
-- [x] End-to-end nominal and blocked (25-point lag) scenarios.
+- [x] End-to-end nominal and blocked (25% lag) scenarios.
 - [x] Tag `v0.3` (annotated).
 
 ### Week 4 — Dashboard, automation, packaging (Dec 2–8)
 
-- [ ] Streamlit: municipality map, Plotly charts, agent trace console, tx verifier.
-- [ ] Auditor approval button resuming the checkpoint.
-- [ ] Django Channels SSE/WebSocket for live anomalies and receipts.
-- [ ] n8n: inbound Telegram/webhook to `/api/v1/darja-intent/`, outbound alerts.
-- [ ] Docker Compose one-command startup (Django, Postgres, Redis, Anvil, n8n, gRPC, dashboard).
-- [ ] Rewrite README with final architecture, setup, API examples.
+- [x] Streamlit: municipality map, Plotly charts, agent trace console, tx verifier (5 offline API tests).
+- [x] Auditor approval button resuming the checkpoint (`POST /api/v1/agent/{thread}/approve|reject/`).
+- [x] Django Channels SSE/WebSocket for live anomalies and receipts (pytest coverage in `test_week4.py`).
+- [x] n8n: inbound webhook to `/api/v1/darja-intent/`, outbound alerts (import `workflows/baladiya_n8n_boundary_workflow.json`; Telegram credential still to configure).
+- [x] Docker Compose one-command startup (`bootstrap` migrates, seeds and deploys the contract) — clean-machine run pending.
+- [x] Rewrite README with final architecture, setup, API examples.
 - [ ] Record 5–10 min demo video, prepare `.pptx` and `.pdf` slides.
 - [ ] Submit archive to `homework.isg@gmail.com` before the deadline.
 
@@ -279,6 +284,10 @@ Implemented endpoints so far:
 | `POST` | `/api/v1/milestones/`, `/tranches/` | Auditor/admin (`AGENT_SERVICE` also for milestones) |
 | `PATCH` | `/api/v1/proposals/{id}/` | Auditor/admin |
 | `GET` | `/api/v1/anomalies/` | Auditor/admin |
+| `GET` | `/api/v1/agent-executions/` | Auditor (own municipality) / admin |
+| `POST` | `/api/v1/agent/{thread_id}/approve/`, `/reject/` | Auditor (own municipality) / admin: resumes the paused agent |
+| `GET` | `/api/v1/stream/` | SSE, `Authorization: Bearer`, auditor/admin |
+| `WS` | `/ws/live/` | Send `{"type":"auth","token":"<JWT>"}` first; auditor/admin |
 | `POST` | `/api/v1/darja-intent/` | `AGENT_SERVICE` JWT or `X-N8N-Secret` |
 
 The gRPC `MilestoneIngestService` listens on port `50051`:
@@ -312,13 +321,23 @@ mcp dev mcp_server/tunisovereign_mcp.py
 
 It needs PostgreSQL and applied migrations because it reads the Django models directly.
 
-Docker Compose currently starts Postgres, Redis, Anvil, n8n and the dashboard container; the
-Django backend and gRPC server are still launched manually and will be added to Compose in
-week 4 (Guide §5.12). The dashboard container still serves the starter stub.
+### One-command startup
+
+```bash
+docker compose up --build
+```
+
+`bootstrap` runs migrations, `seed_demo` (demo users + 30 simulated proposals) and deploys
+`BaladiyaLedger.sol` to the Anvil container; then `backend` (Daphne, HTTP + WebSocket + SSE),
+`grpc`, `dashboard` (http://localhost:8501) and `n8n-boundary` (http://localhost:5678) start.
+The first deployment downloads solc 0.8.20, so it needs internet access. Without Docker, run
+the backend with `daphne -p 8000 config.asgi:application` (not `runserver`: it does not serve
+WebSockets). Demo logins: `demo_auditor`, `demo_admin`, `demo_citizen` (password from `DEMO_PASSWORD`,
+default in `demos.txt`: change it before exposing anything).
 
 ## Tests
 
-Run the tests with `pytest` (**81 tests passing**):
+Run the tests with `pytest` (**98 tests passing**; PostgreSQL and Redis must be up for the DB-backed suites):
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
@@ -332,8 +351,10 @@ Run the tests with `pytest` (**81 tests passing**):
 - `test_integration.py` — register → login → proposal → GraphQL → signed gRPC packet.
 - `test_security_week1.py` — GraphQL auth, password validation, residency and pagination regressions.
 - `agent/tests/test_intent_fallback.py` — Groq missing/failing → Ollama; unknown intents normalized; weak-model labels corrected by the heuristic; Ollama down → heuristic.
-- `agent/tests/test_langgraph_agent.py` — routing with fake deps: human gate before `settle`, approval/rejection, 25-point lag → `HELD`, budget capping, merged/missing evidence holds and contract reverts.
-- `contracts/tests/test_zk_and_abi.py` — 66-char deterministic commitments, salt/thread/evidence binding, ±20-point range rule and embedded ABI vs `BaladiyaLedger.sol`.
+- `agent/tests/test_langgraph_agent.py` — graph routing with faked dependencies: human gate, 25-point lag hold, budget cap loop, merged duplicate, chain revert, released-tranche index rule.
+- `contracts/tests/test_zk_and_abi.py` — commitment determinism, range constraint, ABI vs Solidity; `forge test` runs `contracts/test/BaladiyaLedger.t.sol`.
+- `test_week4.py` — approval/reject role matrix, municipality scoping, 409 cases, WebSocket auth and live anomaly event.
+- `dashboard/tests/test_api.py` — JWT handling, pagination, error mapping, SSE parsing.
 
 Planned minimum test set (pytest / pytest-django):
 

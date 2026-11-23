@@ -196,6 +196,7 @@ def groq_parse_intent(text: str) -> dict:
         return ollama_parse_intent(text)
     try:
         from groq import Groq
+
         from agent.skills.darja_clusterer import DEFAULT_GROQ_MODEL
 
         reply = Groq(api_key=api_key).chat.completions.create(
@@ -266,6 +267,8 @@ def default_deps() -> AgentDeps:
     def persist(state: dict) -> Optional[int]:
         fields = {
             "trigger_source": state.get("trigger_source", "unknown"),
+            "proposal_code": state.get("proposal_code", ""),
+            "outcome": state.get("outcome", ""),
             "darja_transcript": state.get("darja_input", ""),
             "parsed_intent_json": state.get("parsed_intent", {}),
             "mcp_tools_invoked": state.get("mcp_tools", []),
@@ -427,7 +430,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
 
     def zk_prove(state: AgentState) -> dict:
         evidence = state["evidence"]
-        index = state["eligibility"]["next_tranche_index"]
+        eligibility = state["eligibility"]
+        # Must equal the contract's releasedTranches(project) + 1. Do not use
+        # `next_tranche_index`: it counts pre-created Tranche rows, released or not.
+        index = eligibility.get("released_tranches", eligibility["next_tranche_index"] - 1) + 1
         built = deps.build_commitment(
             project_code=state["proposal_code"], tranche_index=index,
             amount_tnd=state["tranche_amount_tnd"], progress_pct=evidence["progress_pct"],

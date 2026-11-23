@@ -1,4 +1,21 @@
-version: '3.9'
+# One command: docker compose up --build
+# .env.example gives working defaults; your private .env (optional) overrides it.
+x-app: &app
+  build: .
+  env_file:
+    - .env.example
+    - path: .env
+      required: false
+  environment: &app-env
+    POSTGRES_HOST: db
+    REDIS_URL: redis://redis:6379/0
+    WEB3_RPC_URL: http://anvil-blockchain:8545
+    BALADIYA_API_URL: http://backend:8000
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_started
 
 services:
   db:
@@ -9,6 +26,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
       - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 3s
+      retries: 20
 
   redis:
     image: redis:7-alpine
@@ -21,16 +42,44 @@ services:
     ports:
       - "8545:8545"
 
+  # One-shot: migrations, demo data, contract deployment. Everything else waits for it.
+  bootstrap:
+    <<: *app
+    command: sh -c "python manage.py migrate && python manage.py seed_demo && python -m contracts.deploy"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      anvil-blockchain:
+        condition: service_started
+    restart: "no"
+
+  backend:
+    <<: *app
+    command: daphne -b 0.0.0.0 -p 8000 config.asgi:application
+    ports:
+      - "8000:8000"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+
+  grpc:
+    <<: *app
+    command: python -m grpc_service.server
+    ports:
+      - "50051:50051"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+
   dashboard:
-    build: .
+    <<: *app
     command: streamlit run dashboard/streamlit_command_center.py --server.port 8501 --server.address 0.0.0.0
-    env_file:
-      - .env.example
     ports:
       - "8501:8501"
     depends_on:
-      - db
-      - redis
+      - backend
       - anvil-blockchain
 
   n8n-boundary:
@@ -38,6 +87,7 @@ services:
     environment:
       - N8N_PORT=5678
       - GENERIC_TIMEZONE=Africa/Tunis
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
     ports:
       - "5678:5678"
     volumes:

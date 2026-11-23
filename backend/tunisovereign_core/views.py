@@ -1,4 +1,6 @@
 """DRF views and viewsets for Baladiya-Trust."""
+import logging
+
 from django.db.models import Count, Sum
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import api_view, permission_classes
@@ -8,6 +10,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .permissions import IsAgentOrN8NSecret, IsAuditorOrAgent, IsCitizen, IsMunicipalAuditor
 from .serializers import (
+    AgentLoopExecutionSerializer,
     AnomalyEventSerializer,
     BaladiyaTokenObtainPairSerializer,
     MilestoneReportSerializer,
@@ -20,6 +23,7 @@ from .serializers import (
     derive_voter_hash,
 )
 from .models import (
+    AgentLoopExecution,
     AnomalyEvent,
     MilestoneReport,
     Municipality,
@@ -175,3 +179,75 @@ def darja_intent_webhook(request):
     }
     state_out = run_baladiya_agent_loop(state_in)
     return Response(state_out, status=status.HTTP_200_OK)
+
+
+logger = logging.getLogger(__name__)
+
+
+def _auditor_scope(user, queryset, field="proposal_code"):
+    """Municipal auditors only see their own municipality; national admins see everything."""
+    if user.role == StakeholderUser.Role.NATIONAL_ADMIN:
+        return queryset
+    codes = Proposal.objects.filter(municipality__name=user.municipality).values("project_code")
+    return queryset.filter(**{f"{field}__in": codes})
+
+
+class AgentLoopExecutionViewSet(viewsets.ReadOnlyModelViewSet):
+    """Audit trail of the LangGraph agent: skills, MCP tools, outcome, ZK receipt."""
+
+    serializer_class = AgentLoopExecutionSerializer
+    permission_classes = [IsMunicipalAuditor]
+    filterset_fields = ["thread_id", "outcome", "proposal_code"]
+
+    def get_queryset(self):
+        queryset = AgentLoopExecution.objects.select_related("zk_receipt").order_by("-created_at")
+        return _auditor_scope(self.request.user, queryset)
+
+
+def _decide_tranche(request, thread_id: str, approve: bool):
+    execution = (
+        _auditor_scope(request.user, AgentLoopExecution.objects.filter(thread_id=thread_id))
+        .order_by("-id")
+        .first()
+    )
+    if execution is None:  # unknown OR outside the auditor's municipality: same answer
+        return Response({"detail": "Execution not found."}, status=status.HTTP_404_NOT_FOUND)
+    if execution.outcome != "AWAITING_APPROVAL":
+        return Response(
+            {"detail": f"Thread is not waiting for approval (outcome={execution.outcome or 'none'})."},
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    from agent.langgraph_agent import approve_and_resume, reject_and_stop
+
+    try:
+        decide = approve_and_resume if approve else reject_and_stop
+        state = decide(thread_id, request.user.username)
+    except ValueError as exc:  # checkpoint says: not waiting (already decided elsewhere)
+        return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+    except Exception:
+        logger.exception("Agent resume failed for thread %s", thread_id)
+        return Response({"detail": "Agent resume failed."}, status=status.HTTP_502_BAD_GATEWAY)
+
+    return Response(
+        {
+            "thread_id": thread_id,
+            "outcome": state.get("outcome"),
+            "decided_by": request.user.username,
+            "final_explanation": state.get("final_explanation"),
+            "tx_hash": (state.get("zk_receipt") or {}).get("tx_hash"),
+            "hold_reasons": state.get("hold_reasons", []),
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsMunicipalAuditor])
+def agent_approve(request, thread_id):
+    return _decide_tranche(request, thread_id, approve=True)
+
+
+@api_view(["POST"])
+@permission_classes([IsMunicipalAuditor])
+def agent_reject(request, thread_id):
+    return _decide_tranche(request, thread_id, approve=False)

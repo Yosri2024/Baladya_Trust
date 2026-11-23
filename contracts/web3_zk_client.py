@@ -60,6 +60,22 @@ EMBEDDED_ABI = [
     },
     {
         "type": "function",
+        "name": "releases",
+        "stateMutability": "view",
+        "inputs": [{"name": "", "type": "bytes32"}],
+        "outputs": [
+            {"name": "commitment", "type": "bytes32"},
+            {"name": "projectCode", "type": "string"},
+            {"name": "trancheIndex", "type": "uint8"},
+            {"name": "amountMillimes", "type": "uint256"},
+            {"name": "progressBp", "type": "uint16"},
+            {"name": "paidBp", "type": "uint16"},
+            {"name": "timestamp", "type": "uint256"},
+            {"name": "releasedBy", "type": "address"},
+        ],
+    },
+    {
+        "type": "function",
         "name": "isVoter",
         "stateMutability": "view",
         "inputs": [{"name": "", "type": "bytes32"}],
@@ -98,13 +114,14 @@ class LedgerClient:
         self.rpc_url = rpc_url or os.getenv("WEB3_RPC_URL", "http://localhost:8545")
         address = contract_address or os.getenv("CONTRACT_ADDRESS", "")
         key = private_key or os.getenv("AGENT_PRIVATE_KEY", "")
-        if not address or not key:
-            raise SettlementError("CONTRACT_ADDRESS and AGENT_PRIVATE_KEY must be set")
+        if not address:
+            raise SettlementError("CONTRACT_ADDRESS must be set")
 
         self.w3 = Web3(Web3.HTTPProvider(self.rpc_url, request_kwargs={"timeout": 10}))
         if not self.w3.is_connected():
             raise SettlementError(f"Blockchain node unreachable at {self.rpc_url}")
-        self.account = self.w3.eth.account.from_key(key)
+        # The key is only needed to SEND transactions; read-only callers (dashboard) omit it.
+        self.account = self.w3.eth.account.from_key(key) if key else None
         self.contract = self.w3.eth.contract(
             address=Web3.to_checksum_address(address), abi=_load_abi()
         )
@@ -112,6 +129,8 @@ class LedgerClient:
         self.network_name = CHAIN_NAMES.get(self.chain_id, f"chain-{self.chain_id}")
 
     def _send(self, fn) -> dict:
+        if self.account is None:
+            raise SettlementError("AGENT_PRIVATE_KEY must be set to send transactions")
         try:
             fn.call({"from": self.account.address})  # pre-flight: surfaces the revert reason
         except Exception as exc:  # web3 ContractLogicError and friends
@@ -152,6 +171,25 @@ class LedgerClient:
 
     def released_tranches(self, project_code: str) -> int:
         return int(self.contract.functions.releasedTranches(project_code).call())
+
+    def verify_receipt(self, tx_hash: str, commitment: str) -> dict:
+        """Independent check used by the dashboard: does the chain agree with our database?"""
+        try:
+            receipt = self.w3.eth.get_transaction_receipt(tx_hash)
+        except Exception:
+            return {"tx_found": False, "commitment_matches": False}
+        stored = self.contract.functions.releases(bytes.fromhex(commitment.removeprefix("0x"))).call()
+        on_chain = "0x" + bytes(stored[0]).hex()
+        return {
+            "tx_found": True,
+            "tx_succeeded": receipt.status == 1,
+            "block_number": receipt.blockNumber,
+            "commitment_matches": on_chain == commitment.lower() and stored[6] > 0,
+            "project_code": stored[1],
+            "tranche_index": stored[2],
+            "amount_millimes": stored[3],
+            "network": self.network_name,
+        }
 
     def is_voter(self, residency_commitment: str) -> bool:
         return bool(

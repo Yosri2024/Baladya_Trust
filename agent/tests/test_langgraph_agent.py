@@ -19,7 +19,8 @@ class Recorder:
 
 
 def make_deps(rec: Recorder, *, progress=60.0, paid=50.0, available=1_000_000.0, estimated=100_000.0,
-              reasons=None, evidence="default", dedup_status="SUBMITTED", settle_error=None):
+              reasons=None, evidence="default", dedup_status="SUBMITTED", settle_error=None,
+              released=0, released_rows=0):
     ev = ({"progress_pct": progress, "paid_pct": paid, "photo_hash": "ab" * 32,
            "latitude": 35.1, "longitude": 8.8} if evidence == "default" else evidence)
 
@@ -37,7 +38,8 @@ def make_deps(rec: Recorder, *, progress=60.0, paid=50.0, available=1_000_000.0,
             ["PROGRESS_LAG_ABOVE_20"] if lag is not None and lag > 20 else [])
         if not ev:
             r.append("NO_MILESTONE_REPORT")
-        return {"project_code": code, "eligible": not r, "reasons": r, "next_tranche_index": 1,
+        return {"project_code": code, "eligible": not r, "reasons": r, "next_tranche_index": 1 + released_rows,
+                "released_tranches": released,
                 "recommended_amount_tnd": estimated / 4.0, "requires_human_approval": True}
 
     return AgentDeps(
@@ -145,3 +147,20 @@ def test_cannot_approve_a_thread_that_is_not_waiting():
     run_baladiya_agent_loop(dict(STATE), deps, cp)
     with pytest.raises(ValueError):
         approve_and_resume("t-1", "auditor_x", deps, cp)
+
+
+def test_tranche_index_uses_released_count_not_precreated_rows():
+    """4 Tranche rows exist (none released): next index must be 1, as the contract expects."""
+    rec, cp = Recorder(), MemorySaver()
+    deps = make_deps(rec, released=0, released_rows=4)
+    run_baladiya_agent_loop(dict(STATE), deps, cp)
+    approve_and_resume("t-1", "auditor_x", deps, cp)
+    assert rec.settle_calls[0]["tranche_index"] == 1
+
+
+def test_second_tranche_index_follows_released_count():
+    rec, cp = Recorder(), MemorySaver()
+    deps = make_deps(rec, released=1, released_rows=4)
+    run_baladiya_agent_loop(dict(STATE), deps, cp)
+    approve_and_resume("t-1", "auditor_x", deps, cp)
+    assert rec.settle_calls[0]["tranche_index"] == 2

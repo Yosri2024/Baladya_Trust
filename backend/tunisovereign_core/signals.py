@@ -115,3 +115,53 @@ def check_vote_anomalies(sender, instance: Vote, **kwargs) -> None:
         )
     except Exception:
         logger.exception("Anomaly detection failed for vote %s", instance.pk)
+
+
+# --------------------------------------------------------------------------
+# Week 4 — live events (WebSocket/SSE) and n8n boundary alerts
+# --------------------------------------------------------------------------
+from .models import AgentLoopExecution, OnChainZKReceipt  # noqa: E402
+from .realtime import notify_n8n, publish_event  # noqa: E402
+
+
+@receiver(post_save, sender=AnomalyEvent)
+def broadcast_anomaly(sender, instance: AnomalyEvent, created: bool, **kwargs) -> None:
+    if not created:
+        return
+    payload = {
+        "id": instance.pk,
+        "project_code": instance.proposal.project_code,
+        "kind": instance.kind,
+        "severity": instance.severity,
+        "score": instance.isolation_forest_score,
+    }
+    publish_event("anomaly", payload)
+    if instance.severity == AnomalyEvent.Severity.CRITICAL:
+        notify_n8n({"event": "CRITICAL_ANOMALY", **payload})
+
+
+@receiver(post_save, sender=AgentLoopExecution)
+def broadcast_agent_execution(sender, instance: AgentLoopExecution, **kwargs) -> None:
+    publish_event(
+        "agent",
+        {
+            "id": instance.pk,
+            "thread_id": instance.thread_id,
+            "project_code": instance.proposal_code,
+            "outcome": instance.outcome,
+        },
+    )
+
+
+@receiver(post_save, sender=OnChainZKReceipt)
+def broadcast_receipt(sender, instance: OnChainZKReceipt, created: bool, **kwargs) -> None:
+    if not created:
+        return
+    payload = {
+        "tx_hash": instance.tx_hash,
+        "block_number": instance.block_number,
+        "network": instance.network_name,
+        "thread_id": instance.agent_execution.thread_id,
+    }
+    publish_event("receipt", payload)
+    notify_n8n({"event": "ZK_RECEIPT_ANCHORED", **payload})

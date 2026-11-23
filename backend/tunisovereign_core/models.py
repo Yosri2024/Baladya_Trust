@@ -124,6 +124,8 @@ class AnomalyEvent(models.Model):
 class AgentLoopExecution(models.Model):
     thread_id = models.CharField(max_length=64, db_index=True)
     trigger_source = models.CharField(max_length=64)
+    proposal_code = models.CharField(max_length=32, blank=True, default="", db_index=True)
+    outcome = models.CharField(max_length=24, blank=True, default="", db_index=True)  # AWAITING_APPROVAL, RELEASED, HELD...
     darja_transcript = models.TextField(blank=True)
     parsed_intent_json = models.JSONField(default=dict)
     mcp_tools_invoked = models.JSONField(default=list)

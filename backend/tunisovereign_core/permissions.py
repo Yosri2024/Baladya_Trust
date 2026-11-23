@@ -1,4 +1,5 @@
 """Role-based DRF permissions."""
+import hmac
 import os
 
 from rest_framework import permissions
@@ -56,7 +57,7 @@ class IsAgentOrN8NSecret(permissions.BasePermission):
     def has_permission(self, request, view):
         secret = os.getenv("N8N_WEBHOOK_SECRET", "")
         provided = request.headers.get("X-N8N-Secret", "")
-        if secret and provided and provided == secret:
+        if secret and provided and hmac.compare_digest(provided, secret):
             return True
         return bool(
             request.user

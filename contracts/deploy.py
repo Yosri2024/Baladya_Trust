@@ -12,6 +12,7 @@ On a fresh Anvil with its first default account the address is deterministic.
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -32,9 +33,18 @@ def main() -> int:
         return 1
 
     w3 = Web3(Web3.HTTPProvider(rpc_url))
+    for _ in range(30):  # docker compose: Anvil may still be starting
+        if w3.is_connected():
+            break
+        time.sleep(1)
     if not w3.is_connected():
         print(f"No node at {rpc_url} (docker compose up -d anvil-blockchain)", file=sys.stderr)
         return 1
+
+    existing = os.getenv("CONTRACT_ADDRESS", "")
+    if existing and w3.eth.get_code(Web3.to_checksum_address(existing)):
+        print(f"BaladiyaLedger already deployed at {existing}: nothing to do")
+        return 0
 
     install_solc(SOLC_VERSION)
     source = (CONTRACTS_DIR / "BaladiyaLedger.sol").read_text()
