@@ -1,0 +1,130 @@
+{
+  "name": "Baladiya-Trust boundary workflow (Darja inbound + auditor alerts)",
+  "nodes": [
+    {
+      "name": "Darja_Inbound_Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        200
+      ],
+      "parameters": {
+        "path": "baladiya-darja-inbound",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      },
+      "webhookId": "baladiya-darja-inbound"
+    },
+    {
+      "name": "Forward_to_Django_Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/darja-intent/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-N8N-Secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ municipality: $json.body.municipality, proposal_code: $json.body.proposal_code, darja_input: $json.body.text }) }}"
+      }
+    },
+    {
+      "name": "Django_Alert_Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        440
+      ],
+      "parameters": {
+        "path": "baladiya-alert",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      },
+      "webhookId": "baladiya-alert"
+    },
+    {
+      "name": "Needs_Auditor_Attention",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        460,
+        440
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.body.severity === 'CRITICAL' || $json.body.outcome === 'HELD' || $json.body.event === 'ZK_RECEIPT_ANCHORED' }}",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Notify_Auditor_Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        440
+      ],
+      "parameters": {
+        "chatId": "={{ $env.AUDITOR_TELEGRAM_CHAT_ID }}",
+        "text": "={{ '[Baladiya-Trust] ' + ($json.body.event || $json.body.outcome || 'ALERT') + ' \u2014 ' + ($json.body.project_code || '') + ' ' + ($json.body.tx_hash || ($json.body.reasons || []).join(', ')) }}"
+      },
+      "notes": "Create a Telegram credential in n8n and set AUDITOR_TELEGRAM_CHAT_ID."
+    }
+  ],
+  "connections": {
+    "Darja_Inbound_Webhook": {
+      "main": [
+        [
+          {
+            "node": "Forward_to_Django_Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Django_Alert_Webhook": {
+      "main": [
+        [
+          {
+            "node": "Needs_Auditor_Attention",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs_Auditor_Attention": {
+      "main": [
+        [
+          {
+            "node": "Notify_Auditor_Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {}
+}

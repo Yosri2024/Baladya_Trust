@@ -1,0 +1,6 @@
+[profile.default]
+src = "contracts"
+test = "contracts/test"
+out = "contracts/out"
+libs = ["lib"]
+solc_version = "0.8.20"

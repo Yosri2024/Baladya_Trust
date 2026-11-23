@@ -1,0 +1,15 @@
+# Never bake secrets or local clutter into the image.
+.env
+.env.*
+!.env.example
+.git
+.venv
+venv
+__pycache__
+*.pyc
+node_modules
+contracts/out
+cache
+postman
+simulator/data
+*.tar.gz
