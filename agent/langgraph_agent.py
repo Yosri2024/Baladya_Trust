@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 MAX_LAG_POINTS = 20.0
 MAX_REPLANS = 2
+NON_TRANCHE_INTENTS = ("STATUS_QUERY", "COMPLAINT")
 PROJECT_CODE_RE = re.compile(r"\b[A-Z]{2,6}-[A-Z]?\d{2,6}\b")
 
 
@@ -90,6 +91,8 @@ class AgentDeps:
     settle: Callable[..., dict]                       # on-chain release
     persist: Callable[[dict], Optional[int]]
     alert_auditor: Callable[[dict], None]
+    # Municipality of the proposal itself; the request value is only a fallback.
+    resolve_municipality: Callable[[str], Optional[str]] = lambda code: None
     extra: dict = field(default_factory=dict)
 
 
@@ -99,14 +102,19 @@ class AgentDeps:
 _KNOWN_INTENTS = {"TRANCHE_REQUEST", "STATUS_QUERY", "COMPLAINT", "OTHER"}
 
 
+def _has_word(text: str, words) -> bool:
+    """Whole-word match: 'lag' must not fire on 'village', 'plage' or 'flag'."""
+    return re.search(r"\b(" + "|".join(re.escape(w) for w in words) + r")\b", text) is not None
+
+
 def heuristic_parse_intent(text: str) -> dict:
     lowered = (text or "").lower()
     match = PROJECT_CODE_RE.search(text or "")
-    if any(w in lowered for w in ("tranche", "paiement", "payment", "khlass", "flous", "lag")):
+    if _has_word(lowered, ("tranche", "paiement", "payment", "khlass", "flous", "lag")):
         intent = "TRANCHE_REQUEST"
-    elif any(w in lowered for w in ("etat", "état", "status", "win wsal", "avancement")):
+    elif _has_word(lowered, ("etat", "état", "status", "win wsal", "avancement")):
         intent = "STATUS_QUERY"
-    elif any(w in lowered for w in ("plainte", "complaint", "mochkla", "problème", "probleme")):
+    elif _has_word(lowered, ("plainte", "complaint", "mochkla", "problème", "probleme")):
         intent = "COMPLAINT"
     else:
         intent = "OTHER"
@@ -227,7 +235,7 @@ def default_deps() -> AgentDeps:
     from agent.skills.darja_clusterer import DarjaProposalClustererSkill
     from backend.tunisovereign_core.ml_anomaly import evaluate_progress_lag
     from backend.tunisovereign_core.models import (
-        AgentLoopExecution, MilestoneReport, OnChainZKReceipt, Proposal, Tranche,
+        AgentLoopExecution, MilestoneReport, OnChainZKReceipt, Proposal, Tranche, Vote,
     )
     from contracts.web3_zk_client import settle_tranche_on_chain
     from contracts.zk_commitment import build_tranche_commitment
@@ -251,9 +259,13 @@ def default_deps() -> AgentDeps:
         return {**base, "mode": result["normalization_mode"], **info}
 
     def get_contributions(project_code: str) -> list:
-        return list(
-            Proposal.objects.get(project_code=project_code).votes.values_list("amount_tnd", flat=True)
-        )
+        # filter(), not get(): an unknown code must reach the policy gate, not raise DoesNotExist
+        return list(Vote.objects.filter(proposal__project_code=project_code)
+                    .values_list("amount_tnd", flat=True))
+
+    def resolve_municipality(project_code: str):
+        return (Proposal.objects.filter(project_code=project_code)
+                .values_list("municipality__name", flat=True).first())
 
     def get_evidence(project_code: str):
         latest = (MilestoneReport.objects.filter(proposal__project_code=project_code)
@@ -331,6 +343,7 @@ def default_deps() -> AgentDeps:
         settle=settle_tranche_on_chain,
         persist=persist,
         alert_auditor=alert_auditor,
+        resolve_municipality=resolve_municipality,
         extra={"qf_skill": qf_skill},
     )
 
@@ -340,22 +353,35 @@ def default_deps() -> AgentDeps:
 # ----------------------------------------------------------------------------
 def build_graph(deps: AgentDeps, checkpointer=None):
     def intake(state: AgentState) -> dict:
-        parsed = deps.parse_intent(state.get("darja_input", ""))
+        text = state.get("darja_input", "")
+        if state.get("proposal_code") and str(state.get("trigger_source", "")).startswith("gRPC"):
+            parsed = heuristic_parse_intent(text)  # machine-generated alert: no LLM call
+        else:
+            parsed = deps.parse_intent(text)
         code = state.get("proposal_code") or parsed.get("project_code", "")
-        return {
+        update = {
             "parsed_intent": parsed,
             "proposal_code": code,
             "replan_count": 0,
             "hold_reasons": [],
             "skills_trace": [f"Intake[{parsed.get('source', 'n/a')}]"],
         }
+        machine_alert = str(state.get("trigger_source", "")).startswith("gRPC")
+        if not machine_alert and parsed.get("intent") in NON_TRANCHE_INTENTS:
+            update["outcome"] = "NO_ACTION"  # a question or a complaint never starts a payment flow
+        return update
+
+    def route_after_intake(state: AgentState) -> str:
+        return "record" if state.get("outcome") == "NO_ACTION" else "dedup"
 
     def dedup(state: AgentState) -> dict:
         info = deps.find_duplicates(state["proposal_code"]) if state.get("proposal_code") else {}
         return {"dedup": info, "skills_trace": ["DarjaProposalClustererSkill"]}
 
     def matching(state: AgentState) -> dict:
-        treasury = deps.get_treasury(state.get("municipality", ""))
+        code = state.get("proposal_code", "")
+        name = (deps.resolve_municipality(code) if code else None) or state.get("municipality", "")
+        treasury = deps.get_treasury(name)
         pool = treasury.get("matching_pool_tnd") if isinstance(treasury, dict) else None
         amounts = deps.get_contributions(state["proposal_code"]) if state.get("proposal_code") else []
         qf = deps.compute_qf(amounts, pool)
@@ -466,7 +492,11 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     def record(state: AgentState) -> dict:
         outcome = state.get("outcome", "HELD")
         code, amount = state.get("proposal_code", "?"), state.get("tranche_amount_tnd", 0.0)
-        if outcome == "RELEASED":
+        if outcome == "NO_ACTION":
+            intent = (state.get("parsed_intent") or {}).get("intent", "OTHER")
+            text = (f"Message classé {intent} pour {code or 'un projet non précisé'} : "
+                    "aucune libération de tranche n'a été demandée, rien n'a été exécuté.")
+        elif outcome == "RELEASED":
             text = (f"Tranche {state['zk_commitment']['tranche_index']} de {code} libérée "
                     f"({amount:.3f} TND), approuvée par {state.get('approved_by')}. "
                     f"Tx {state['zk_receipt']['tx_hash']}.")
@@ -474,7 +504,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             text = (f"Tranche de {code} NON libérée ({outcome}). "
                     f"Raisons: {', '.join(state.get('hold_reasons', [])) or 'n/a'}.")
         update = {"outcome": outcome, "final_explanation": text, "skills_trace": ["Record"]}
-        if outcome != "RELEASED":
+        if outcome not in ("RELEASED", "NO_ACTION"):
             deps.alert_auditor({**state, **update})
         merged = {**state, **update}
         update["execution_id"] = deps.persist(merged)
@@ -487,7 +517,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                      ("record", record)]:
         graph.add_node(name, fn)
     graph.add_edge(START, "intake")
-    graph.add_edge("intake", "dedup")
+    graph.add_conditional_edges("intake", route_after_intake, {"dedup": "dedup", "record": "record"})
     graph.add_edge("dedup", "matching")
     graph.add_edge("matching", "milestone_check")
     graph.add_edge("milestone_check", "policy_gate")

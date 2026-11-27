@@ -164,3 +164,56 @@ def test_second_tranche_index_follows_released_count():
     run_baladiya_agent_loop(dict(STATE), deps, cp)
     approve_and_resume("t-1", "auditor_x", deps, cp)
     assert rec.settle_calls[0]["tranche_index"] == 2
+
+
+def test_treasury_is_taken_from_the_proposal_municipality_not_the_request():
+    rec, cp = Recorder(), MemorySaver()
+    deps = make_deps(rec)
+    seen = []
+    deps.get_treasury = lambda name: seen.append(name) or {
+        "municipality": name, "matching_pool_tnd": 1.0, "available_budget_tnd": 1_000_000.0}
+    deps.resolve_municipality = lambda code: "Kasserine"
+    run_baladiya_agent_loop({**STATE, "municipality": "Tunis"}, deps, cp)
+    assert seen == ["Kasserine"]
+
+
+def test_grpc_alert_with_a_known_code_never_calls_the_llm():
+    rec, cp = Recorder(), MemorySaver()
+    deps = make_deps(rec)
+
+    def boom(text):
+        raise AssertionError("the LLM must not be called for machine-generated alerts")
+
+    deps.parse_intent = boom
+    out = run_baladiya_agent_loop({**STATE, "trigger_source": "gRPC_Milestone_Lag"}, deps, cp)
+    assert out["parsed_intent"]["source"] == "heuristic"
+
+
+def test_heuristic_intent_matches_whole_words_only():
+    from agent.langgraph_agent import heuristic_parse_intent as parse
+
+    assert parse("probleme au village SIM-0001")["intent"] == "COMPLAINT"  # not "lag" in "village"
+    assert parse("la plage est sale")["intent"] == "OTHER"
+    assert parse("khlass tranche SIM-0001")["intent"] == "TRANCHE_REQUEST"
+    assert parse("lag SIM-0001")["intent"] == "TRANCHE_REQUEST"
+
+
+def test_complaint_or_status_query_never_starts_the_payment_flow():
+    for intent in ("COMPLAINT", "STATUS_QUERY"):
+        rec, cp = Recorder(), MemorySaver()
+        deps = make_deps(rec)
+        deps.parse_intent = lambda text, i=intent: {"intent": i, "project_code": "SIM-0001", "source": "fake"}
+        called = []
+        deps.get_treasury = lambda name: called.append(name) or {}
+        out = run_baladiya_agent_loop({**STATE, "thread_id": f"t-{intent}"}, deps, cp)
+        assert out["outcome"] == "NO_ACTION", intent
+        assert called == [] and rec.settle_calls == [] and rec.alerts == []  # nothing run, nobody paged
+        assert rec.persisted == ["NO_ACTION"]  # but the exchange is still auditable
+
+
+def test_machine_alerts_are_never_skipped_by_the_intent_filter():
+    rec, cp = Recorder(), MemorySaver()
+    deps = make_deps(rec, progress=30.0, paid=55.0)
+    out = run_baladiya_agent_loop(
+        {**STATE, "trigger_source": "gRPC_Milestone_Lag", "darja_input": "plainte village"}, deps, cp)
+    assert out["outcome"] == "HELD"  # ran the full pipeline despite a complaint-like text

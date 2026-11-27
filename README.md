@@ -96,11 +96,12 @@ baladiya-trust/
 │   ├── ml_anomaly.py               # Sybil z-score, duplicate hash, lag rule + P/R/F1
 │   ├── signals.py                  # post_save hooks: AnomalyEvent + live broadcast + n8n
 │   ├── realtime.py                 # Redis pub/sub fan-out and n8n alert helper
-│   └── stream.py                   # Channels WebSocket consumer + SSE endpoint
+│   ├── stream.py                   # Channels WebSocket consumer + SSE endpoint
+│   └── management/commands/seed_demo.py  # demo users + simulated data (used by docker compose)
 ├── config/                         # Django project (settings, ASGI, root URLs)
+├── conftest.py                     # pytest bootstrap (deterministic gRPC agent mode)
 ├── contracts/
 │   ├── BaladiyaLedger.sol          # Tranche releases + soulbound voter registry
-│   ├── TuniSovereignLedger.sol     # Starter ledger kept for reference
 │   ├── deploy.py                   # Anvil/testnet deployment
 │   ├── zk_commitment.py            # Salted SHA-256 tranche commitments
 │   ├── web3_zk_client.py           # Web3.py release/verify client
@@ -124,7 +125,7 @@ baladiya-trust/
 
 ## Current status
 
-_Last updated: 2026-11-23_
+_Last updated: 2026-11-26_
 
 The repository now has a runnable Django foundation for Baladiya-Trust: Track 4 models are migrated
 on PostgreSQL (initial migration `0001_initial` applied and verified), JWT authentication and
@@ -148,6 +149,21 @@ agent approve/reject REST endpoints, Django Channels WebSocket/SSE events with n
 the one-command Docker Compose stack (clean-machine run still pending). Remaining work is the
 demo video, slides and submission archive.
 
+**Review round 2 (code review hardening).** Security: `SECRET_KEY`, the gRPC HMAC secret and
+`ZK_SALT_SECRET` no longer fall back to published development values outside `DEBUG` (the server
+refuses to start / rejects packets / refuses to commit instead); secret comparisons are done on
+bytes so a non-ASCII header or signature yields `401`/rejection instead of a `500`;
+`ALLOWED_HOSTS` no longer contains `testserver`. Agent: an unknown project code reaches the policy
+gate instead of crashing; the budget is read from the **proposal's** municipality, not from the
+request; the intent heuristic matches whole words only; messages classified `STATUS_QUERY` or
+`COMPLAINT` end as `NO_ACTION` (audited, nobody paged) instead of starting a payment flow;
+gRPC alerts skip the LLM. gRPC: the agent now runs in a background worker (one run per project,
+no new run while a HELD/pending one is newer than `AGENT_GRPC_COOLDOWN_SECONDS`), the rolling-lag
+baseline excludes the new packet, and a missing agent no longer pretends a thread was started.
+GraphQL `agentExecutions` is scoped per municipality like the REST endpoint. Removed Track 1
+leftovers that nothing referenced (`TuniSovereignLedger.sol`, `tunisovereign.proto`,
+`tunisovereign_skills.py`, the first n8n workflow).
+
 | Area | Status | Notes |
 | :--- | :---: | :--- |
 | Fork + local clone + upstream remote | Done | `origin` = Yosri2024 fork, `upstream` = professor repo |
@@ -170,18 +186,18 @@ demo video, slides and submission archive.
 | `QuadraticFundingMathSkill` + `ZKSoulboundResidencyVoterSkill` | Done | Week 2; pure deterministic skills (no LLM): (Σ√cᵢ)² − Σcᵢ capped by pool, locked to the MCP implementation by test; salted SHA-256 residency commitment (66 chars) + soulbound token, same-salt/different-salt/verify roundtrip tested |
 | `BaladiyaTreasuryMCP` resources and tools | Done | Guide §5.8; treasury + audit resources, QF, treasury and tranche tools |
 | 3 skills with pytest | Done | `agent/tests/`: Darja clusterer, quadratic funding/ZK, intent fallback and LangGraph routing suites |
-| LangGraph `StateGraph` + PostgresSaver + interrupt | Done, verified locally | 9 nodes, replan loop, `interrupt_before=["settle"]`, `approve_and_resume`; 12 routing tests with faked deps |
+| LangGraph `StateGraph` + PostgresSaver + interrupt | Done, verified locally | 9 nodes, replan loop, `interrupt_before=["settle"]`, `approve_and_resume`; 17 routing tests with faked deps, including intent routing and the municipality rule |
 | `BaladiyaLedger.sol` + Foundry tests + real Web3.py | Done, verified locally | contract re-checks the 20-point lag rule; Foundry suite included (`forge` not installed on this machine); `contracts/deploy.py`; client has no fake-tx fallback |
 | Dashboard (map, charts, agent trace, tx verifier) | Done, verified locally | `dashboard/streamlit_command_center.py` + `dashboard/api.py` (JWT over HTTP, 5 offline tests) |
 | Django Channels SSE/WebSocket + n8n alerts | Done, verified locally | `ws://…/ws/live/` (first-message JWT auth), `GET /api/v1/stream/` (SSE), signals → n8n webhook; tests in `test_week4.py` |
 | Docker Compose: backend + grpc + corrected hosts | Done, clean-machine run pending | Python 3.12 base image (3.11 cannot install Django 6), db/redis/anvil/bootstrap/backend/grpc/dashboard/n8n services |
-| Tests, UML, slides, video, archive | In progress | **98 tests passing**; UML done; slides, video and archive pending |
+| Tests, UML, slides, video, archive | In progress | **98 tests collected and passing before review round 2** (Postgres + Redis); round 2 adds 11 test functions that must be re-run with `pytest` against your stack; UML done; slides, video and archive pending |
 
 ### Verified locally
 
 | Check | Result |
 | :--- | :--- |
-| Pytest suite | **98 passed** (Postgres + Redis running locally) |
+| Pytest suite | **98 passed** before review round 2 (Postgres + Redis running locally); re-run after pulling round 2 |
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
 | Anomaly signals | Saving a lagging/reused-photo `MilestoneReport` or a sybil `Vote` burst auto-writes one `AnomalyEvent` (REST, gRPC and simulator paths); healthy rows write none |
@@ -332,12 +348,24 @@ docker compose up --build
 `grpc`, `dashboard` (http://localhost:8501) and `n8n-boundary` (http://localhost:5678) start.
 The first deployment downloads solc 0.8.20, so it needs internet access. Without Docker, run
 the backend with `daphne -p 8000 config.asgi:application` (not `runserver`: it does not serve
-WebSockets). Demo logins: `demo_auditor`, `demo_admin`, `demo_citizen` (password from `DEMO_PASSWORD`,
-default in `demos.txt`: change it before exposing anything).
+WebSockets). Demo logins: `demo_auditor`, `demo_admin`, `demo_citizen` (password = `DEMO_PASSWORD`, which is
+`change-me-demo-password` in `.env.example`: change it before exposing anything).
+
+### Behaviour notes (read before the defense)
+
+- **Required secrets.** With `DEBUG=False`, `DJANGO_SECRET_KEY` and `ZK_SALT_SECRET` must be set to
+  private values and `MILESTONE_HMAC_SECRET` must be set on the gRPC server; the shipped
+  `.env.example` runs in `DEBUG=True` with placeholders and the public Anvil test key (never use
+  those outside a local demo).
+- **Intents.** `STATUS_QUERY` and `COMPLAINT` messages never start a payment flow (`NO_ACTION`);
+  machine alerts from gRPC always run the full pipeline.
+- **gRPC alerts.** The agent runs in a background worker (`GRPC_AGENT_MODE=background`); a project
+  with a recent HELD/pending run is not re-run for `AGENT_GRPC_COOLDOWN_SECONDS` (default 3600).
+- **Inside Docker**, Ollama on the host is reached through `host.docker.internal`.
 
 ## Tests
 
-Run the tests with `pytest` (**98 tests passing**; PostgreSQL and Redis must be up for the DB-backed suites):
+Run the tests with `pytest` (98 passed before review round 2, which adds 11 test functions; PostgreSQL and Redis must be up for the DB-backed suites). The root `conftest.py` sets `GRPC_AGENT_MODE=inline` so gRPC tests run the agent synchronously:
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
@@ -354,6 +382,7 @@ Run the tests with `pytest` (**98 tests passing**; PostgreSQL and Redis must be 
 - `agent/tests/test_langgraph_agent.py` — graph routing with faked dependencies: human gate, 25-point lag hold, budget cap loop, merged duplicate, chain revert, released-tranche index rule.
 - `contracts/tests/test_zk_and_abi.py` — commitment determinism, range constraint, ABI vs Solidity; `forge test` runs `contracts/test/BaladiyaLedger.t.sol`.
 - `test_week4.py` — approval/reject role matrix, municipality scoping, 409 cases, WebSocket auth and live anomaly event.
+- `test_review_fixes.py` — non-ASCII secret header/signature rejected without a 500, GraphQL `agentExecutions` scoping, gRPC agent de-duplication and non-blocking background dispatch.
 - `dashboard/tests/test_api.py` — JWT handling, pagination, error mapping, SSE parsing.
 
 Planned minimum test set (pytest / pytest-django):

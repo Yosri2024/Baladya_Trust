@@ -6,11 +6,11 @@ a reproducible batch of simulated proposals, votes and milestone reports.
 
 - milestones go through the ORM, so the ML signals create real AnomalyEvents;
 - votes are bulk-inserted (no per-vote detection, created_at = now).
-Demo password: DEMO_PASSWORD (defaults to the one documented in demos.txt). Change it
-before exposing the platform to anyone.
+Demo password: DEMO_PASSWORD; when unset a random one is generated and printed once.
 """
 import csv
 import os
+import secrets
 import tempfile
 from pathlib import Path
 
@@ -35,7 +35,10 @@ class Command(BaseCommand):
         parser.add_argument("--n-proposals", type=int, default=30)
 
     def handle(self, *args, **options):
-        password = os.getenv("DEMO_PASSWORD", "TestPass2026!")
+        password = os.getenv("DEMO_PASSWORD", "")
+        generated = not password
+        if generated:  # never ship a fixed default password
+            password = secrets.token_urlsafe(12)
         for username, role in DEMO_USERS:
             user, created = StakeholderUser.objects.get_or_create(
                 username=username, defaults={"role": role, "municipality": "Kasserine"}
@@ -71,6 +74,8 @@ class Command(BaseCommand):
                     photo_hash=r["photo_hash"], latitude=float(r["latitude"]),
                     longitude=float(r["longitude"]), ingestion_protocol="seed",
                 )
+        if generated:
+            self.stdout.write(f"Demo accounts created with the generated password: {password}")
         self.stdout.write(self.style.SUCCESS(
             f"Seeded {summary['proposals']} proposals, {len(milestones)} milestones, "
             f"{Vote.objects.count()} votes; demo users ready."

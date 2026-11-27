@@ -2,6 +2,9 @@
 # .env.example gives working defaults; your private .env (optional) overrides it.
 x-app: &app
   build: .
+  image: baladiya-trust:local
+  extra_hosts:
+    - "host.docker.internal:host-gateway"  # reach an Ollama running on the host (Linux too)
   env_file:
     - .env.example
     - path: .env
@@ -10,6 +13,7 @@ x-app: &app
     POSTGRES_HOST: db
     REDIS_URL: redis://redis:6379/0
     WEB3_RPC_URL: http://anvil-blockchain:8545
+    OLLAMA_BASE_URL: http://host.docker.internal:11434
     BALADIYA_API_URL: http://backend:8000
   depends_on:
     db:

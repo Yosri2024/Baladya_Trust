@@ -8,9 +8,11 @@ Implements MilestoneIngestService:
 import logging
 import os
 import sys
+import threading
 import time
+import uuid
 from concurrent import futures
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import grpc
 
@@ -24,7 +26,11 @@ import django
 django.setup()
 
 from backend.tunisovereign_core.ml_anomaly import evaluate_progress_lag
+from django.db import close_old_connections
+from django.utils import timezone
+
 from backend.tunisovereign_core.models import (
+    AgentLoopExecution,
     MilestoneReport,
     OnChainZKReceipt,
     Proposal,
@@ -35,12 +41,15 @@ from grpc_service.security import verify_packet_signature
 logger = logging.getLogger(__name__)
 
 
+GRPC_TRIGGER_SOURCE = "gRPC_Milestone_Lag"
+_agent_pool = None
+_inflight: set = set()
+_state_lock = threading.Lock()
+
+
 def _trigger_agent(thread_id: str, municipality: str, project_code: str, lag: float) -> str:
-    try:
-        from agent.langgraph_agent import run_baladiya_agent_loop
-    except ImportError:
-        logger.warning("LangGraph agent not available yet; thread %s recorded only", thread_id)
-        return thread_id
+    """Run the agent loop to completion (or to the human gate). Returns "" if it could not run."""
+    from agent.langgraph_agent import run_baladiya_agent_loop
 
     state = {
         "thread_id": thread_id,
@@ -50,7 +59,7 @@ def _trigger_agent(thread_id: str, municipality: str, project_code: str, lag: fl
             f"gRPC milestone alert: project {project_code} in {municipality} "
             f"has a payment/progress lag of {lag:.1f} points."
         ),
-        "trigger_source": "gRPC_Milestone_Lag",
+        "trigger_source": GRPC_TRIGGER_SOURCE,
         "parsed_intent": {},
         "anomaly_report": {"lag": lag, "kind": "PROGRESS_LAG"},
         "budget_decision": {},
@@ -62,6 +71,61 @@ def _trigger_agent(thread_id: str, municipality: str, project_code: str, lag: fl
         run_baladiya_agent_loop(state)
     except Exception:
         logger.exception("Agent loop failed for thread %s", thread_id)
+        return ""
+    return thread_id
+
+
+def _recent_agent_thread(project_code: str):
+    """Thread of a recent HELD/pending gRPC run for this project (alert de-duplication)."""
+    cooldown = int(os.getenv("AGENT_GRPC_COOLDOWN_SECONDS", "3600"))
+    if cooldown <= 0:
+        return None
+    since = timezone.now() - timedelta(seconds=cooldown)
+    return (
+        AgentLoopExecution.objects.filter(
+            proposal_code=project_code,
+            trigger_source=GRPC_TRIGGER_SOURCE,
+            created_at__gte=since,
+            outcome__in=("HELD", "AWAITING_APPROVAL"),
+        )
+        .order_by("-id")
+        .values_list("thread_id", flat=True)
+        .first()
+    )
+
+
+def _run_in_background(thread_id: str, municipality: str, project_code: str, lag: float) -> None:
+    try:
+        close_old_connections()
+        _trigger_agent(thread_id, municipality, project_code, lag)
+    finally:
+        close_old_connections()
+        with _state_lock:
+            _inflight.discard(project_code)
+
+
+def _dispatch_agent(thread_id: str, municipality: str, project_code: str, lag: float) -> str:
+    """
+    Start the agent for a lagging milestone WITHOUT blocking the ingestion stream.
+
+    - one run at a time per project, and no new run while a recent HELD/pending run exists
+      (otherwise every lagging packet would page the auditor again);
+    - GRPC_AGENT_MODE=inline runs synchronously (tests); the default is "background".
+    """
+    existing = _recent_agent_thread(project_code)
+    if existing:
+        return existing
+    if os.getenv("GRPC_AGENT_MODE", "background") == "inline":
+        return _trigger_agent(thread_id, municipality, project_code, lag)
+
+    global _agent_pool
+    with _state_lock:
+        if project_code in _inflight:
+            return ""
+        _inflight.add(project_code)
+        if _agent_pool is None:
+            _agent_pool = futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="agent")
+    _agent_pool.submit(_run_in_background, thread_id, municipality, project_code, lag)
     return thread_id
 
 
@@ -90,7 +154,7 @@ class MilestoneIngestServicer(baladiya_pb2_grpc.MilestoneIngestServiceServicer):
             except ValueError:
                 context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid iso_timestamp")
 
-            MilestoneReport.objects.create(
+            created_row = MilestoneReport.objects.create(
                 proposal=proposal,
                 timestamp=timestamp,
                 progress_pct=packet.progress_pct,
@@ -104,6 +168,7 @@ class MilestoneIngestServicer(baladiya_pb2_grpc.MilestoneIngestServiceServicer):
 
             history = list(
                 MilestoneReport.objects.filter(proposal=proposal)
+                .exclude(pk=created_row.pk)  # the new packet must not be part of its own baseline
                 .order_by("-timestamp")
                 .values_list("progress_pct", "paid_pct")[:20]
             )
@@ -116,8 +181,8 @@ class MilestoneIngestServicer(baladiya_pb2_grpc.MilestoneIngestServiceServicer):
 
             if report["lag"] > 20:
                 anomaly_triggered = True
-                thread_id = _trigger_agent(
-                    f"grpc-lag-{packet.project_code}-{accepted}",
+                thread_id = _dispatch_agent(
+                    f"grpc-lag-{packet.project_code}-{uuid.uuid4().hex[:8]}",
                     packet.municipality,
                     packet.project_code,
                     report["lag"],

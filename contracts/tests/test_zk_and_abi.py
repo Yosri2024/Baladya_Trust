@@ -45,6 +45,20 @@ def test_range_constraint_rejects_lag_above_20(monkeypatch):
     assert build_tranche_commitment(**{**BASE, "progress_pct": 30.0, "paid_pct": 50.0})
 
 
+def test_missing_or_placeholder_secret_is_refused_outside_dev_mode(monkeypatch):
+    from contracts import zk_commitment
+
+    monkeypatch.setattr(zk_commitment, "_dev_mode", lambda: False)
+    monkeypatch.setenv("ZK_SALT_SECRET", "")
+    with pytest.raises(CommitmentError):
+        build_tranche_commitment(**BASE)
+    monkeypatch.setenv("ZK_SALT_SECRET", "dev-only-change-me")  # the published placeholder is not a secret
+    with pytest.raises(CommitmentError):
+        build_tranche_commitment(**BASE)
+    monkeypatch.setenv("ZK_SALT_SECRET", "a-real-private-value")
+    assert build_tranche_commitment(**BASE)["commitment"].startswith("0x")
+
+
 def test_embedded_abi_matches_solidity_signatures():
     source = (Path(__file__).resolve().parent.parent / "BaladiyaLedger.sol").read_text()
     for entry in web3_zk_client.EMBEDDED_ABI:

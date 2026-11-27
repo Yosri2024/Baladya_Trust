@@ -2,7 +2,7 @@
  BALADYA-TRUST - COMPTES DE DEMO & TEST DES PERMISSIONS (200/403)
 ================================================================
 
-MOT DE PASSE (tous les comptes) : TestPass2026!
+MOT DE PASSE (tous les comptes) : $DEMO_PASSWORD
 
 ----------------------------------------------------------------
  1. COMPTES DISPONIBLES
@@ -63,7 +63,7 @@ Non connecte (aucun role) : 401 sur toutes les URLs ci-dessus.
 
 2) Cliquer sur "Log in" (en haut a droite de la page DRF)
 
-3) Se connecter avec demo_auditor / TestPass2026!
+3) Se connecter avec demo_auditor / $DEMO_PASSWORD
    -> Recharger http://127.0.0.1:8000/api/v1/anomalies/
    -> HTTP 200 : liste des anomalies visible
 

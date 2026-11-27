@@ -1,6 +1,14 @@
 import hashlib
 import hmac
+import logging
 import os
+import sys
+
+logger = logging.getLogger(__name__)
+
+
+def _dev_mode() -> bool:
+    return os.getenv("DEBUG", "").lower() in ("1", "true", "yes") or "pytest" in sys.modules
 
 
 def milestone_payload(
@@ -53,6 +61,10 @@ def milestone_signature(
 
 
 def verify_packet_signature(packet, secret: str | None = None) -> bool:
+    # Server side fails closed: no configured secret outside dev mode = reject every packet.
+    if secret is None and not os.getenv("MILESTONE_HMAC_SECRET") and not _dev_mode():
+        logger.error("MILESTONE_HMAC_SECRET is not set: rejecting every milestone packet")
+        return False
     expected = milestone_signature(
         packet.project_code,
         packet.municipality,
@@ -64,7 +76,7 @@ def verify_packet_signature(packet, secret: str | None = None) -> bool:
         packet.iso_timestamp,
         secret=secret,
     )
-    return hmac.compare_digest(expected, packet.signature_hmac)
+    return hmac.compare_digest(expected.encode("utf-8"), packet.signature_hmac.encode("utf-8"))
 
 
 def sign_packet(packet, secret: str | None = None) -> str:

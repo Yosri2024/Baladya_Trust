@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import logging
 import os
+import sys
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +31,15 @@ class CommitmentError(ValueError):
     """The private witness violates the range constraint (no valid commitment)."""
 
 
+def _dev_mode() -> bool:
+    return os.getenv("DEBUG", "").lower() in ("1", "true", "yes") or "pytest" in sys.modules
+
+
 def _secret() -> bytes:
     value = os.getenv("ZK_SALT_SECRET", "")
-    if not value:
+    if not value or value == _DEV_SECRET:
+        if not _dev_mode():
+            raise CommitmentError("ZK_SALT_SECRET must be set to a private random value when DEBUG is off")
         logger.warning("ZK_SALT_SECRET not set: using the insecure development secret")
         value = _DEV_SECRET
     return value.encode("utf-8")

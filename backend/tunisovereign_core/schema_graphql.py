@@ -311,8 +311,11 @@ def _get_proposal(project_code):
 
 
 @sync_to_async
-def _get_agent_executions(thread_id):
+def _get_agent_executions(thread_id, user):
     queryset = AgentLoopExecution.objects.all().order_by("-created_at")
+    if user.role != "NATIONAL_ADMIN":  # same scoping as the REST endpoint
+        codes = Proposal.objects.filter(municipality__name=user.municipality).values("project_code")
+        queryset = queryset.filter(proposal_code__in=codes)
     if thread_id:
         queryset = queryset.filter(thread_id=thread_id)
     return [AgentExecutionType.from_model(row) for row in queryset]
@@ -342,9 +345,9 @@ class Query:
 
     @strawberry.field(permission_classes=[IsAuditor])
     async def agent_executions(
-        self, thread_id: Optional[str] = None, limit: int = 50
+        self, info: strawberry.Info, thread_id: Optional[str] = None, limit: int = 50
     ) -> list[AgentExecutionType]:
-        return (await _get_agent_executions(thread_id))[: _clamp(limit)]
+        return (await _get_agent_executions(thread_id, info.context["user"]))[: _clamp(limit)]
 
 
 def build_loaders() -> dict:
