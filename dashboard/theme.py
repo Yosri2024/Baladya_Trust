@@ -16,7 +16,7 @@ AMBER = "#F59E0B"
 ROSE = "#F43F5E"
 GREEN = "#10B981"
 VIOLET = "#A78BFA"
-MUTED = "#8FA3BF"
+MUTED = "#9FB2CA"
 
 SEVERITY_COLOR = {"CRITICAL": ROSE, "MEDIUM": AMBER, "LOW": GREEN}
 SEVERITY_LABEL = {"CRITICAL": "Critique", "MEDIUM": "Moyenne", "LOW": "Faible"}
@@ -40,23 +40,28 @@ CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-:root {
-  --bt-bg: #070D18;
-  --bt-surface: #0D1728;
+/* Thème unique : sombre. */
+:root,
+[data-theme="dark"] {
+  --bt-bg: #050B14;
+  --bt-surface: #0B1324;
   --bt-surface-2: #111D33;
-  --bt-border: rgba(148, 163, 184, .16);
-  --bt-text: #E6EDF7;
-  --bt-muted: #8FA3BF;
+  --bt-border: rgba(148, 163, 184, .20);
+  --bt-text: #EEF4FF;
+  --bt-muted: #9FB2CA;
   --bt-cyan: #22D3EE;
   --bt-blue: #3B82F6;
   --bt-amber: #F59E0B;
   --bt-rose: #F43F5E;
   --bt-green: #10B981;
+  --bt-violet: #A78BFA;
+  color-scheme: dark;
 }
 
 html, body, [class*="css"] {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
 }
+html, body { color: var(--bt-text); }
 
 .stApp {
   background:
@@ -82,7 +87,7 @@ footer { visibility: hidden; }
 
 /* ---------------------------------------------------------------- sidebar */
 [data-testid="stSidebar"] {
-  background: linear-gradient(180deg, #0A1322 0%, #070D18 100%);
+  background: var(--bt-surface);
   border-right: 1px solid var(--bt-border);
 }
 [data-testid="stSidebar"] .block-container { padding-top: 1.3rem; }
@@ -138,7 +143,7 @@ footer { visibility: hidden; }
 }
 .bt-hero h1 {
   font-size: clamp(1.55rem, 2.4vw, 2.25rem); line-height: 1.12; letter-spacing: -.03em;
-  font-weight: 800; margin: 0 0 8px; color: #F8FAFC;
+  font-weight: 800; margin: 0 0 8px; color: var(--bt-text);
 }
 .bt-hero p { color: var(--bt-muted); font-size: .95rem; max-width: 78ch; margin: 0; }
 .bt-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
@@ -151,23 +156,27 @@ footer { visibility: hidden; }
 .bt-chip.live::before { content: "●"; color: var(--bt-green); margin-right: 6px; }
 
 /* ---------------------------------------------------------------- section */
-.bt-section { display: flex; align-items: center; gap: 12px; margin: 10px 0 16px; }
-.bt-section .bar { width: 4px; height: 26px; border-radius: 99px; background: linear-gradient(180deg, var(--bt-cyan), var(--bt-blue)); }
-.bt-section h3 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: -.01em; }
-.bt-section span { color: var(--bt-muted); font-size: .82rem; }
+.bt-section-wrap { margin: 10px 0 16px; }
+.bt-section { display: flex; align-items: center; gap: 12px; }
+.bt-section .bar { flex: none; width: 4px; height: 1.15rem; border-radius: 999px; background: linear-gradient(180deg, var(--bt-cyan), var(--bt-blue)); }
+.bt-section h3 { margin: 0; color: var(--bt-text); font-size: 1.08rem; font-weight: 700; letter-spacing: -.01em; }
+.bt-section h3 span { color: inherit; }
+.bt-section-subtitle { display: block; color: var(--bt-muted); font-size: .82rem; margin: 5px 0 0 16px; }
 
 /* ---------------------------------------------------------------- KPI cards */
 .bt-kpi {
   --accent: var(--bt-cyan);
-  position: relative; overflow: hidden; border: 1px solid var(--bt-border); border-radius: 18px;
-  padding: 18px 20px 16px; min-height: 112px;
-  background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
-  box-shadow: 0 12px 34px rgba(0, 0, 0, .26);
+  position: relative; overflow: hidden; border: 1px solid var(--bt-border); border-radius: 22px;
+  padding: 20px 22px 18px; min-height: 116px;
+  background: linear-gradient(160deg, rgba(34,211,238,.045), rgba(255,255,255,.018) 45%, rgba(59,130,246,.035));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255,255,255,.05);
+  transition: transform .15s ease;
 }
+.bt-kpi:hover { transform: translateY(-2px); }
 .bt-kpi::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
 .bt-kpi .top { display: flex; align-items: center; gap: 8px; font-size: .76rem; letter-spacing: .05em; text-transform: uppercase; color: var(--bt-muted); font-weight: 600; }
 .bt-kpi .icon { font-size: .95rem; }
-.bt-kpi .value { font-size: 2rem; font-weight: 800; letter-spacing: -.04em; color: #F8FAFC; line-height: 1.15; margin-top: 8px; }
+.bt-kpi .value { font-size: 2rem; font-weight: 800; letter-spacing: -.04em; color: var(--bt-text); line-height: 1.15; margin-top: 8px; }
 .bt-kpi .hint { font-size: .76rem; color: var(--bt-muted); margin-top: 4px; }
 .bt-cyan { --accent: var(--bt-cyan); }
 .bt-blue { --accent: var(--bt-blue); }
@@ -177,42 +186,57 @@ footer { visibility: hidden; }
 .bt-violet { --accent: var(--bt-violet); }
 
 /* ---------------------------------------------------------------- tabs */
+.stTabs [role="tablist"],
 .stTabs [data-baseweb="tab-list"] {
-  gap: 6px; background: rgba(148, 163, 184, .06); padding: 6px; border-radius: 16px;
+  gap: 6px; background: rgba(148, 163, 184, .06); padding: 6px; border-radius: 999px;
   border: 1px solid var(--bt-border); margin-bottom: 6px;
+  display: flex; overflow-x: auto; scrollbar-width: none;
 }
+.stTabs [role="tablist"]::-webkit-scrollbar { display: none; }
+.stTabs [role="tab"],
 .stTabs [data-baseweb="tab"] {
-  border-radius: 11px; padding: 9px 16px; color: var(--bt-muted); font-weight: 600; font-size: .88rem;
-  background: transparent; transition: all .15s ease;
+  border-radius: 999px; padding: 9px 18px; color: var(--bt-muted); font-weight: 600; font-size: .88rem;
+  background: transparent; transition: transform .12s ease;
+  white-space: nowrap; min-height: 2.45rem;
 }
+.stTabs [role="tab"]:hover,
 .stTabs [data-baseweb="tab"]:hover { color: var(--bt-text); background: rgba(148, 163, 184, .08); }
+.stTabs [role="tab"]:active,
+.stTabs [data-baseweb="tab"]:active { transform: scale(.97); }
 .stTabs [aria-selected="true"] {
-  background: linear-gradient(135deg, rgba(34,211,238,.20), rgba(59,130,246,.20)) !important;
-  color: #FFFFFF !important; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .32);
+  background: linear-gradient(135deg, rgba(34,211,238,.24), rgba(59,130,246,.24)) !important;
+  color: #FFFFFF !important; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .42);
+  border-radius: 999px !important;
 }
-.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
+.stTabs [role="tab"] .react-aria-SelectionIndicator,
+.stTabs [data-baseweb="tab-highlight"],
+.stTabs [data-baseweb="tab-border"] { display: none; }
+.stTabs [role="tab"] p { color: inherit; }
 
 /* ---------------------------------------------------------------- buttons */
 .stButton > button, .stFormSubmitButton > button {
-  border-radius: 12px; border: 1px solid rgba(34, 211, 238, .38);
-  background: linear-gradient(135deg, #0891B2, #2563EB); color: #FFFFFF;
+  border-radius: 999px; border: 1px solid rgba(34, 211, 238, .38);
+  background: linear-gradient(135deg, #0E7490, #2563EB); color: #FFFFFF;
   font-weight: 600; font-size: .88rem; padding: .55rem 1.1rem;
-  transition: transform .12s ease, box-shadow .12s ease;
+  transition: transform .12s ease;
 }
 .stButton > button:hover, .stFormSubmitButton > button:hover {
-  transform: translateY(-1px); box-shadow: 0 10px 26px rgba(34, 211, 238, .22); color: #FFFFFF;
+  transform: translateY(-1px); box-shadow: 0 10px 26px rgba(34, 211, 238, .16); color: #FFFFFF;
 }
+.stButton > button:active, .stFormSubmitButton > button:active { transform: scale(.97); }
+
 .stButton > button[kind="secondary"] {
   background: rgba(148, 163, 184, .08); border-color: var(--bt-border); color: var(--bt-text);
+  border-radius: 999px;
 }
 .stButton > button[kind="secondary"]:hover { box-shadow: none; background: rgba(148, 163, 184, .14); }
 
 /* ---------------------------------------------------------------- inputs */
 [data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] { border-radius: 12px; }
 .stTextInput input, .stTextArea textarea, .stNumberInput input {
-  background: rgba(7, 13, 24, .72) !important; color: var(--bt-text) !important;
+  background: rgba(5, 11, 20, .72) !important; color: var(--bt-text) !important;
 }
-[data-baseweb="select"] > div { background: rgba(7, 13, 24, .72) !important; }
+[data-baseweb="select"] > div { background: rgba(5, 11, 20, .72) !important; }
 .stTextInput input:focus, .stTextArea textarea:focus { border-color: rgba(34, 211, 238, .55) !important; }
 
 /* ---------------------------------------------------------------- containers */
@@ -268,14 +292,58 @@ hr { border-color: var(--bt-border) !important; }
 
 /* plotly: transparent, no modebar clutter */
 .js-plotly-plot .plotly .modebar { display: none !important; }
+
+
+
+
+/* ---------------------------------------------------------------- focus + motion */
+.stButton > button:focus-visible,
+.stFormSubmitButton > button:focus-visible,
+.stTabs [data-baseweb="tab"]:focus-visible,
+.stTextInput input:focus-visible,
+.stTextArea textarea:focus-visible,
+.stNumberInput input:focus-visible,
+[data-baseweb="select"]:focus-visible {
+  outline: 2px solid var(--bt-cyan); outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stButton > button,
+  .stFormSubmitButton > button,
+  .stTabs [data-baseweb="tab"],
+  .bt-kpi { transition: none; }
+  .stButton > button:hover,
+  .stFormSubmitButton > button:hover,
+  .stButton > button:active,
+  .stFormSubmitButton > button:active,
+  .stTabs [data-baseweb="tab"]:active,
+  .bt-kpi:hover { transform: none; }
+}
 </style>
 """
 
 
 def inject() -> None:
-    """Inject the global CSS once per rerun."""
+    """Inject global CSS and select the dark theme."""
+    st.session_state.theme_mode = "dark"
     st.markdown(CSS, unsafe_allow_html=True)
 
+    try:
+        import streamlit.components.v1 as components
+
+        components.html(
+            """<script>
+            (function () {
+                const root = window.parent.document.documentElement;
+                root.setAttribute("data-theme", "dark");
+                root.style.colorScheme = "dark";
+            })();
+            </script>""",
+            height=0,
+        )
+    except Exception:
+        # CSS remains applied; only the JS synchronization is skipped.
+        pass
 
 def _escape(value) -> str:
     return html.escape(str(value))
@@ -300,9 +368,13 @@ def hero(title: str, subtitle: str, chips=None, eyebrow: str = "DS2 2026–2027 
 
 
 def section(title: str, subtitle: str = "") -> None:
+    subtitle_html = (
+        f'<span class="bt-section-subtitle">{_escape(subtitle)}</span>' if subtitle else ""
+    )
     st.markdown(
-        f'<div class="bt-section"><div class="bar"></div><div><h3>{_escape(title)}</h3>'
-        f'{f"<span>{_escape(subtitle)}</span>" if subtitle else ""}</div></div>',
+        '<div class="bt-section-wrap">'
+        f'<div class="bt-section"><div class="bar"></div><h3>{_escape(title)}</h3></div>'
+        f'{subtitle_html}</div>',
         unsafe_allow_html=True,
     )
 
@@ -348,7 +420,7 @@ def style_fig(fig, height: int = 360, title: str | None = None):
             orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1,
             bgcolor="rgba(0,0,0,0)", font=dict(size=11, color=MUTED),
         ),
-        hoverlabel=dict(bgcolor="#0D1728", bordercolor="rgba(148,163,184,.3)", font=dict(color="#E6EDF7")),
+        hoverlabel=dict(bgcolor="#0B1324", bordercolor="rgba(148,163,184,.3)", font=dict(color="#EEF4FF")),
     )
     fig.update_xaxes(gridcolor="rgba(148,163,184,.12)", zeroline=False, linecolor="rgba(148,163,184,.2)")
     fig.update_yaxes(gridcolor="rgba(148,163,184,.12)", zeroline=False, linecolor="rgba(148,163,184,.2)")
