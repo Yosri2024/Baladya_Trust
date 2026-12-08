@@ -13,9 +13,10 @@ This repository is our group's implementation of **Baladiya-Trust**, built on th
 
 ## Team
 
-| Yosri Dkhil | Amine Aslouj | Oumayma Bayoudhi | Yassine Toulgui |
+| M1 — Backend | M2 — Data & ML | M3 — Agent | M4 — Chain & UI |
 | :--- | :--- | :--- | :--- |
 | Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui | Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui | Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui | Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui |
+
 
 ### Roles
 
