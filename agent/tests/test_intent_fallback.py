@@ -57,6 +57,16 @@ def test_weak_ollama_intent_is_corrected_by_the_heuristic(monkeypatch):
     assert out == {"intent": "TRANCHE_REQUEST", "project_code": "SIM-0001", "source": "ollama+heuristic"}
 
 
+def test_plain_text_llm_reply_is_normalized_to_the_json_contract():
+    out = agent_loop._validate_intent("TRANCHE_REQUEST SIM-0007", "groq")
+
+    assert out == {
+        "intent": "TRANCHE_REQUEST",
+        "project_code": "SIM-0007",
+        "source": "groq",
+    }
+
+
 def test_ollama_failure_falls_back_to_the_heuristic(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
 

@@ -127,8 +127,10 @@ _INTENT_SYSTEM_PROMPT = (
     "STATUS_QUERY: asks about progress (etat, avancement, win wsal, status).\n"
     "COMPLAINT: reports a problem (plainte, mochkla, probleme).\n"
     "OTHER: anything else.\n"
-    "Return exactly one intent and the project code if present (pattern SIM-0001), "
-    "otherwise an empty project_code."
+    'Return ONLY a JSON object with this exact shape: '
+    '{"intent": "TRANCHE_REQUEST|STATUS_QUERY|COMPLAINT|OTHER", '
+    '"project_code": "SIM-0001 or empty string"}. '
+    "No prose, no markdown, no code fences."
 )
 
 _INTENT_JSON_SCHEMA = {
@@ -154,7 +156,19 @@ def _validate_intent(raw: str, source: str) -> dict:
         def _known(cls, value: str) -> str:
             return value if value in _KNOWN_INTENTS else "OTHER"
 
-    parsed = ParsedIntent(**json.loads(re.search(r"\{.*\}", raw, re.S).group(0)))
+    match = re.search(r"\{.*\}", raw or "", re.S)
+    if match:
+        payload = json.loads(match.group(0))
+    else:
+        # Tolerate a plain-text reply such as "TRANCHE_REQUEST SIM-0007":
+        # some Groq/Ollama models ignore the JSON-only instruction.
+        token = next(
+            (name for name in _KNOWN_INTENTS if re.search(rf"\b{name}\b", raw or "")),
+            "OTHER",
+        )
+        code = PROJECT_CODE_RE.search(raw or "")
+        payload = {"intent": token, "project_code": code.group(0) if code else ""}
+    parsed = ParsedIntent(**payload)
     data = parsed.model_dump()
     data["source"] = source
     return data

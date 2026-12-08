@@ -73,6 +73,18 @@ def test_stream_events_parses_sse_and_ignores_keepalives():
     assert [e["type"] for e in events] == ["anomaly", "agent"]
 
 
+def test_run_agent_audio_posts_multipart_with_long_timeout():
+    session = FakeSession([FakeResponse(200, {"outcome": "NO_ACTION", "darja_input": "win wsal"})])
+    api = BaladiyaAPI("http://x", session)
+    out = api.run_agent_audio("Kasserine", "SIM-0002", b"RIFF-wav", "note.wav", "audio/wav")
+    assert out["outcome"] == "NO_ACTION"
+    method, url, kw = session.calls[-1]
+    assert method == "POST" and url.endswith("/api/v1/darja-intent/")
+    assert kw["files"]["audio"] == ("note.wav", b"RIFF-wav", "audio/wav")
+    assert kw["data"] == {"municipality": "Kasserine", "proposal_code": "SIM-0002"}
+    assert kw["timeout"] == 120
+
+
 def test_claims_of_garbage_token_is_empty():
     api = BaladiyaAPI("http://x")
     api.token = "not-a-jwt"

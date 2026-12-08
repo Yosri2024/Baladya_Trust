@@ -125,7 +125,7 @@ baladiya-trust/
 
 ## Current status
 
-_Last updated: 2026-11-26_
+_Last updated: 2026-12-04_
 
 The repository now has a runnable Django foundation for Baladiya-Trust: Track 4 models are migrated
 on PostgreSQL (initial migration `0001_initial` applied and verified), JWT authentication and
@@ -190,14 +190,15 @@ leftovers that nothing referenced (`TuniSovereignLedger.sol`, `tunisovereign.pro
 | `BaladiyaLedger.sol` + Foundry tests + real Web3.py | Done, verified locally | contract re-checks the 20-point lag rule; Foundry suite included (`forge` not installed on this machine); `contracts/deploy.py`; client has no fake-tx fallback |
 | Dashboard (map, charts, agent trace, tx verifier) | Done, verified locally | `dashboard/streamlit_command_center.py` + `dashboard/api.py` (JWT over HTTP, 5 offline tests) |
 | Django Channels SSE/WebSocket + n8n alerts | Done, verified locally | `ws://…/ws/live/` (first-message JWT auth), `GET /api/v1/stream/` (SSE), signals → n8n webhook; tests in `test_week4.py` |
-| Docker Compose: backend + grpc + corrected hosts | Done, clean-machine run pending | Python 3.12 base image (3.11 cannot install Django 6), db/redis/anvil/bootstrap/backend/grpc/dashboard/n8n services |
-| Tests, UML, slides, video, archive | In progress | **98 tests collected and passing before review round 2** (Postgres + Redis); round 2 adds 11 test functions that must be re-run with `pytest` against your stack; UML done; slides, video and archive pending |
+| Docker Compose: backend + grpc + corrected hosts | Done, verified 2026-12-04 | Python 3.12 base image (3.11 cannot install Django 6), db/redis/anvil/bootstrap/backend/grpc/dashboard/n8n services; `docker compose up --build` brings the whole stack up |
+| Tests, UML, slides, video, archive | In progress | **109 tests collected and passing** (Postgres + Redis); UML done; slides, video and archive pending |
 
 ### Verified locally
 
 | Check | Result |
 | :--- | :--- |
-| Pytest suite | **98 passed** before review round 2 (Postgres + Redis running locally); re-run after pulling round 2 |
+| Pytest suite | **109 passed** (Python 3.14.10, PostgreSQL 16 + Redis 7, 2026-12-04) |
+| Docker Compose full stack | `docker compose up --build` succeeded; `/health/` 200, login 200, GraphQL 200, dashboard :8501 200, n8n :5678 200, gRPC :50051 listening |
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
 | Anomaly signals | Saving a lagging/reused-photo `MilestoneReport` or a sybil `Vote` burst auto-writes one `AnomalyEvent` (REST, gRPC and simulator paths); healthy rows write none |
@@ -263,7 +264,7 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 - [x] Auditor approval button resuming the checkpoint (`POST /api/v1/agent/{thread}/approve|reject/`).
 - [x] Django Channels SSE/WebSocket for live anomalies and receipts (pytest coverage in `test_week4.py`).
 - [x] n8n: inbound webhook to `/api/v1/darja-intent/`, outbound alerts (import `workflows/baladiya_n8n_boundary_workflow.json`; Telegram credential still to configure).
-- [x] Docker Compose one-command startup (`bootstrap` migrates, seeds and deploys the contract) — clean-machine run pending.
+- [x] Docker Compose one-command startup (`bootstrap` migrates, seeds and deploys the contract) — verified 2026-12-04.
 - [x] Rewrite README with final architecture, setup, API examples.
 - [ ] Record 5–10 min demo video, prepare `.pptx` and `.pdf` slides.
 - [ ] Submit archive to `homework.isg@gmail.com` before the deadline.
@@ -304,7 +305,7 @@ Implemented endpoints so far:
 | `POST` | `/api/v1/agent/{thread_id}/approve/`, `/reject/` | Auditor (own municipality) / admin: resumes the paused agent |
 | `GET` | `/api/v1/stream/` | SSE, `Authorization: Bearer`, auditor/admin |
 | `WS` | `/ws/live/` | Send `{"type":"auth","token":"<JWT>"}` first; auditor/admin |
-| `POST` | `/api/v1/darja-intent/` | `AGENT_SERVICE` JWT or `X-N8N-Secret` |
+| `POST` | `/api/v1/darja-intent/` | `AGENT_SERVICE` / `NATIONAL_ADMIN` JWT or `X-N8N-Secret`. JSON text (`darja_input`) or multipart audio (`audio`) transcribed by Groq Whisper |
 
 The gRPC `MilestoneIngestService` listens on port `50051`:
 
@@ -365,7 +366,7 @@ WebSockets). Demo logins: `demo_auditor`, `demo_admin`, `demo_citizen` (password
 
 ## Tests
 
-Run the tests with `pytest` (98 passed before review round 2, which adds 11 test functions; PostgreSQL and Redis must be up for the DB-backed suites). The root `conftest.py` sets `GRPC_AGENT_MODE=inline` so gRPC tests run the agent synchronously:
+Run the tests with `pytest` (109 passed; PostgreSQL and Redis must be up for the DB-backed suites). The root `conftest.py` sets `GRPC_AGENT_MODE=inline` so gRPC tests run the agent synchronously:
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
@@ -397,7 +398,7 @@ Planned minimum test set (pytest / pytest-django):
 
 ## Submission checklist
 
-- [ ] `docker compose up` works on a clean machine.
+- [x] `docker compose up --build` works from the repository (verified 2026-12-04).
 - [ ] No `.env` or API keys in the archive (keep `.env.example`).
 - [ ] README rewritten for Baladiya-Trust.
 - [x] UML diagrams match the real code (`docs/uml.md`).

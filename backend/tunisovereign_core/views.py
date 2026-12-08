@@ -159,16 +159,32 @@ class OnChainZKReceiptViewSet(viewsets.ReadOnlyModelViewSet):
 def darja_intent_webhook(request):
     """
     POST /api/v1/darja-intent/
-    Accepts a Darja transcript and triggers the LangGraph agent loop.
+    Accepts a Darja transcript (text) or an audio voice note (multipart ``audio``)
+    and triggers the LangGraph agent loop.
     """
     from agent.langgraph_agent import run_baladiya_agent_loop
 
     payload = request.data
+    darja_input = payload.get("darja_input", "")
+    audio = request.FILES.get("audio")
+    if audio:
+        from agent.transcription import TranscriptionError, transcribe_darja
+
+        try:
+            darja_input = transcribe_darja(audio.read(), audio.name)
+        except TranscriptionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if not darja_input:
+            return Response(
+                {"detail": "Transcription returned an empty transcript."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
     state_in = {
         "thread_id": payload.get("thread_id", "baladiya-webhook-001"),
         "municipality": payload.get("municipality", "Kasserine"),
         "proposal_code": payload.get("proposal_code", ""),
-        "darja_input": payload.get("darja_input", ""),
+        "darja_input": darja_input,
         "trigger_source": "REST_Darja_Webhook",
         "parsed_intent": {},
         "anomaly_report": {},

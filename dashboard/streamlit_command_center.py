@@ -10,22 +10,45 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # make `dashboard` importable
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # make `dashboard` importable
+load_dotenv(ROOT / ".env")
 
 import pandas as pd  # noqa: E402
 import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from dashboard.api import APIError, BaladiyaAPI  # noqa: E402
+from dashboard.theme import (  # noqa: E402
+    SEVERITY_COLOR,
+    SEVERITY_LABEL,
+    OUTCOME_COLOR,
+    ROLE_LABEL,
+    banner,
+    hero,
+    inject,
+    kpi,
+    section,
+    style_fig,
+    trace,
+)
 
 API_URL = os.getenv("BALADIYA_API_URL", "http://localhost:8000")
+CONTRACT_ADDRESS = os.getenv("CONTRACT_ADDRESS", "")
 COORDS = {  # same municipalities as the simulator
     "Kasserine": (35.1676, 8.8365), "Sidi_Bouzid": (35.0382, 9.4849), "Gafsa": (34.4250, 8.7842),
     "Kairouan": (35.6781, 10.0963), "Tozeur": (33.9197, 8.1335), "Tunis": (36.8065, 10.1815),
 }
-SEVERITY_COLOR = {"CRITICAL": "red", "MEDIUM": "orange", "LOW": "green"}
+KIND_LABEL = {
+    "SYBIL_VOTES": "Votes sybil",
+    "PROGRESS_LAG": "Retard de chantier",
+    "DUPLICATE_PHOTO": "Photo réutilisée",
+}
 
-st.set_page_config(page_title="Baladiya-Trust", page_icon="🏛️", layout="wide")
+st.set_page_config(page_title="Baladiya-Trust — Centre de contrôle", page_icon="🏛️", layout="wide")
+inject()
 
 
 def api() -> BaladiyaAPI:
@@ -46,36 +69,94 @@ def safe(call, default=None, quiet=False):
     return default
 
 
-# ---------------------------------------------------------------- sidebar / login
+def money(value) -> str:
+    try:
+        return f"{float(value):,.0f} TND".replace(",", " ")
+    except (TypeError, ValueError):
+        return "—"
+
+
+# ---------------------------------------------------------------- session
+claims = api().claims()
+role = claims.get("role", "")
+is_auditor = role in ("MUNICIPAL_AUDITOR", "NATIONAL_ADMIN")
+role_label = ROLE_LABEL.get(role, role or "Invité")
+
 with st.sidebar:
-    st.title("🏛️ Baladiya-Trust")
-    claims = api().claims()
+    st.markdown(
+        '<div class="bt-brand"><div class="bt-brand-mark">🏛️</div>'
+        '<div><div class="bt-brand-name">Baladiya-Trust</div>'
+        '<div class="bt-brand-sub">Centre de contrôle</div></div></div>',
+        unsafe_allow_html=True,
+    )
     if claims:
-        st.success(f"Connecté : {api().username} ({claims.get('role', '?')})")
-        if st.button("Se déconnecter"):
+        st.markdown(
+            f'<div class="bt-side-card"><div class="bt-side-user">{api().username}</div>'
+            f'<div class="bt-side-role">{role_label}</div>'
+            f'<div class="bt-side-row"><span>Municipalité</span><b>{claims.get("municipality", "—")}</b></div>'
+            f'<div class="bt-side-row"><span>Session</span><b>JWT actif</b></div></div>',
+            unsafe_allow_html=True,
+        )
+        if st.button("Rafraîchir les données", use_container_width=True):
+            st.cache_data.clear()
+            st.rerun()
+        if st.button("Se déconnecter", use_container_width=True, type="secondary"):
             st.session_state.pop("api")
             st.rerun()
     else:
-        with st.form("login"):
-            username = st.text_input("Utilisateur", value="demo_auditor")
-            password = st.text_input("Mot de passe", type="password")
-            if st.form_submit_button("Connexion"):
-                try:
-                    api().login(username, password)
-                    st.rerun()
-                except APIError as exc:
-                    st.error(exc.detail)
-                except Exception as exc:
-                    st.error(f"API injoignable : {exc}")
-        st.caption("Comptes de démonstration : demo_auditor, demo_admin, demo_citizen (voir `seed_demo`).")
+        st.caption("Connectez-vous pour accéder au pilotage des budgets participatifs.")
+    st.markdown(
+        f'<div class="bt-api"><span class="bt-dot{' off' if not claims else ''}"></span>'
+        f'API · {API_URL}</div>',
+        unsafe_allow_html=True,
+    )
+
+# ---------------------------------------------------------------- login
 if not claims:
-    st.info("Connecte-toi pour afficher le centre de contrôle.")
+    hero(
+        "Le budget municipal, en toute transparence",
+        "Suivez les propositions citoyennes, les chantiers publics et les preuves on-chain "
+        "de la municipalité. Une plateforme de confiance pour le budget participatif.",
+        chips=[("Plateforme", "Baladiya-Trust"), ("Track", "4 · Budget participatif"), ("API", API_URL)],
+    )
+    left, middle, right = st.columns([1, 1.15, 1])
+    with middle:
+        with st.form("login"):
+            st.markdown("#### Connexion")
+            st.caption("Utilisez un compte de démonstration créé par `seed_demo`.")
+            username = st.text_input("Utilisateur", value="demo_auditor")
+            password = st.text_input("Mot de passe", type="password", placeholder="••••••••")
+            submitted = st.form_submit_button("Se connecter", use_container_width=True)
+        if submitted:
+            try:
+                api().login(username, password)
+                st.rerun()
+            except APIError as exc:
+                st.error(exc.detail)
+            except Exception as exc:
+                st.error(f"API injoignable : {exc}")
+        st.markdown(
+            '<div class="bt-demo"><span><code>demo_auditor</code> · audit</span>'
+            '<span><code>demo_admin</code> · national</span>'
+            '<span><code>demo_citizen</code> · citoyen</span></div>',
+            unsafe_allow_html=True,
+        )
     st.stop()
 
-role = claims.get("role", "")
-is_auditor = role in ("MUNICIPAL_AUDITOR", "NATIONAL_ADMIN")
+# ---------------------------------------------------------------- header
+hero(
+    "Centre de contrôle Baladiya-Trust",
+    "Pilotage des budgets participatifs, audit des chantiers et vérification des règlements "
+    "on-chain. Toutes les données affichées respectent les permissions de votre rôle.",
+    chips=[
+        ("Rôle", role_label, "live"),
+        ("Municipalité", claims.get("municipality", "—")),
+        ("Utilisateur", api().username),
+    ],
+    eyebrow="Tableau de bord · Municipalité",
+)
 
-tabs = st.tabs(["🗺️ Carte", "📈 Analyse", "🤖 Agent", "✅ Approbations", "⛓️ Blockchain", "📡 Direct"])
+tabs = st.tabs(["🏙️ Vue d'ensemble", "📈 Analyse", "🤖 Agent IA", "✅ Approbations", "⛓️ Blockchain", "📡 Temps réel"])
 
 
 @st.cache_data(ttl=10, show_spinner=False)
@@ -87,12 +168,13 @@ def table(path):
     return load(api(), path, api().token)
 
 
-# ---------------------------------------------------------------- map
+# ---------------------------------------------------------------- overview
 with tabs[0]:
     municipalities = safe(lambda: table("/api/v1/municipalities/"), [])
     proposals = safe(lambda: table("/api/v1/proposals/"), [])
     anomalies = safe(lambda: table("/api/v1/anomalies/"), [], quiet=True) if is_auditor else []
     muni_name = {m["id"]: m["name"] for m in municipalities}
+    prop_name = {p["id"]: p["project_code"] for p in proposals}
     prop_muni = {p["id"]: muni_name.get(p["municipality"], "?") for p in proposals}
     stats = {}
     for a in anomalies:
@@ -100,71 +182,206 @@ with tabs[0]:
         row["n"] += 1
         if a["severity"] == "CRITICAL" or (a["severity"] == "MEDIUM" and row["worst"] == "LOW"):
             row["worst"] = a["severity"]
+
+    total_budget = sum(float(m.get("total_budget_tnd") or 0) for m in municipalities)
+    critical = sum(a["severity"] == "CRITICAL" for a in anomalies)
+    cards = st.columns(4)
+    with cards[0]:
+        kpi("Propositions", len(proposals), "dossiers citoyens", "📋", "cyan")
+    with cards[1]:
+        kpi("Anomalies", len(anomalies) if is_auditor else "—", "signaux détectés", "🚨", "amber")
+    with cards[2]:
+        kpi("Critiques", critical if is_auditor else "—", "à traiter en priorité", "⛔", "rose")
+    with cards[3]:
+        kpi("Budget municipal", money(total_budget), f"{len(municipalities)} municipalités", "💰", "green")
+
+    section("Carte des signaux", "Taille et couleur des cercles = volume et gravité des anomalies")
     try:
         import folium
         from streamlit_folium import st_folium
 
-        fmap = folium.Map(location=[34.9, 9.5], zoom_start=6)
+        # Esri "World Dark Gray" is keyless (unlike CARTO basemaps, which now
+        # require an API key) and matches the dark command-centre theme.
+        fmap = folium.Map(location=[34.9, 9.5], zoom_start=6, tiles=None, control_scale=True)
+        folium.TileLayer(
+            tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+            attr="Tiles © Esri — Esri, DeLorme, NAVTEQ",
+            name="Esri Dark Gray",
+            max_zoom=16,
+        ).add_to(fmap)
         for name, (lat, lon) in COORDS.items():
             info = stats.get(name, {"n": 0, "worst": "LOW"})
+            color = SEVERITY_COLOR[info["worst"]]
             folium.CircleMarker(
-                [lat, lon], radius=8 + min(info["n"], 40) / 2, color=SEVERITY_COLOR[info["worst"]],
-                fill=True, popup=f"{name}: {info['n']} anomalies",
+                [lat, lon],
+                radius=8 + min(info["n"], 40) / 2,
+                color=color,
+                weight=2,
+                fill=True,
+                fill_color=color,
+                fill_opacity=.55,
+                tooltip=f"{name} — {info['n']} anomalie(s)",
+                popup=folium.Popup(
+                    f"<b>{name}</b><br>{info['n']} anomalie(s)<br>Gravité : {SEVERITY_LABEL[info['worst']]}",
+                    max_width=240,
+                ),
             ).add_to(fmap)
-        st_folium(fmap, height=430, use_container_width=True, returned_objects=[])
+        st_folium(fmap, height=440, use_container_width=True, returned_objects=[])
     except ImportError:
         st.warning("streamlit-folium n'est pas installé.")
-    cols = st.columns(3)
-    cols[0].metric("Propositions", len(proposals))
-    cols[1].metric("Anomalies", len(anomalies) if is_auditor else "—")
-    cols[2].metric("Critiques", sum(a["severity"] == "CRITICAL" for a in anomalies) if is_auditor else "—")
+
+    if anomalies:
+        section("Dernières anomalies", "Triées de la plus récente à la plus ancienne")
+        adf = pd.DataFrame(anomalies).copy()
+        adf["Chantier"] = adf["proposal"].map(prop_name)
+        adf["Type"] = adf["kind"].map(KIND_LABEL).fillna(adf["kind"])
+        adf["Gravité"] = adf["severity"].map(
+            lambda s: f"● {SEVERITY_LABEL.get(s, s)}"
+        )
+        adf["Détectée le"] = pd.to_datetime(adf["detected_at"], errors="coerce").dt.strftime("%d/%m %H:%M")
+        adf = adf.sort_values("detected_at", ascending=False).head(8)
+        st.dataframe(
+            adf[["Détectée le", "Chantier", "Type", "Gravité", "isolation_forest_score"]].rename(
+                columns={"isolation_forest_score": "Score"}
+            ),
+            hide_index=True,
+            use_container_width=True,
+        )
 
 # ---------------------------------------------------------------- analysis
 with tabs[1]:
     if proposals:
         df = pd.DataFrame(proposals)
+        df["raised_tnd"] = pd.to_numeric(df["raised_tnd"], errors="coerce").fillna(0.0)
+        df["votes_count"] = pd.to_numeric(df["votes_count"], errors="coerce").fillna(0).astype(int)
         left, right = st.columns(2)
         top = df.sort_values("raised_tnd", ascending=False).head(10)
-        left.plotly_chart(px.bar(top, x="project_code", y="raised_tnd", title="Fonds collectés (TND)"),
-                          use_container_width=True)
+        bar = px.bar(
+            top, x="project_code", y="raised_tnd",
+            labels={"project_code": "Chantier", "raised_tnd": "Fonds collectés (TND)"},
+            color="raised_tnd", color_continuous_scale=["#164E63", "#22D3EE"],
+        )
+        bar.update_coloraxes(showscale=False)
+        bar.update_traces(marker_line_width=0, hovertemplate="%{x}<br>%{y:,.0f} TND<extra></extra>")
+        left.plotly_chart(
+            style_fig(bar, height=380, title="Top 10 — fonds collectés"),
+            use_container_width=True, config={"displayModeBar": False},
+        )
         if anomalies:
+            adf = pd.DataFrame(anomalies).copy()
+            adf["Type"] = adf["kind"].map(KIND_LABEL).fillna(adf["kind"])
+            hist = px.histogram(
+                adf, x="Type", color="severity", barmode="group",
+                color_discrete_map=SEVERITY_COLOR,
+                labels={"severity": "Gravité", "count": "Nombre"},
+            )
+            hist.update_traces(marker_line_width=0)
             right.plotly_chart(
-                px.histogram(pd.DataFrame(anomalies), x="kind", color="severity", color_discrete_map=SEVERITY_COLOR,
-                             title="Anomalies par type"), use_container_width=True)
+                style_fig(hist, height=380, title="Anomalies par type et gravité"),
+                use_container_width=True, config={"displayModeBar": False},
+            )
+        else:
+            right.info("Aucune anomalie visible pour ce rôle.")
+
+        section("Suivi d'un chantier", "Avancement déclaré vs paiements réellement libérés")
         code = st.selectbox("Chantier", df["project_code"].tolist())
         pid = int(df.loc[df["project_code"] == code, "id"].iloc[0])
         miles = safe(lambda: api().list_all("/api/v1/milestones/", {"proposal": pid}), [])
         if miles:
             mdf = pd.DataFrame(miles).sort_values("timestamp")
-            mdf["retard (points)"] = mdf["paid_pct"] - mdf["progress_pct"]
-            st.plotly_chart(px.line(mdf, x="timestamp", y=["progress_pct", "paid_pct", "retard (points)"],
-                                    title=f"{code} : avancement vs paiement (seuil de retard : 20 points)"),
-                            use_container_width=True)
+            mdf["retard (pts)"] = mdf["paid_pct"] - mdf["progress_pct"]
+            mdf = mdf.rename(columns={"progress_pct": "Avancement (%)", "paid_pct": "Payé (%)"})
+            line = px.line(
+                mdf, x="timestamp", y=["Avancement (%)", "Payé (%)", "retard (pts)"],
+                labels={"timestamp": "Date", "value": "Valeur", "variable": "Série"},
+                color_discrete_map={
+                    "Avancement (%)": "#22D3EE",
+                    "Payé (%)": "#F59E0B",
+                    "retard (pts)": "#F43F5E",
+                },
+            )
+            line.update_traces(line=dict(width=2.4))
+            line.add_hline(y=20, line_dash="dot", line_color="#F43F5E",
+                           annotation_text="Seuil de retard 20 pts",
+                           annotation_font_color="#FDA4AF", annotation_font_size=11)
+            st.plotly_chart(
+                style_fig(line, height=420, title=f"{code} — avancement et paiements"),
+                use_container_width=True, config={"displayModeBar": False},
+            )
         else:
             st.caption("Aucun rapport de jalon pour ce chantier.")
+    else:
+        st.info("Aucune proposition chargée.")
 
 # ---------------------------------------------------------------- agent console
 with tabs[2]:
-    st.subheader("Console de l'agent LangGraph")
+    section("Console de l'agent LangGraph", "Darja, arabizi, arabe ou français → intention → politique → preuve")
     if role not in ("NATIONAL_ADMIN", "AGENT_SERVICE"):
-        st.info("Le déclenchement de l'agent est réservé à NATIONAL_ADMIN / AGENT_SERVICE (connecte-toi avec demo_admin).")
-    with st.form("agent"):
-        municipality = st.selectbox("Municipalité", list(COORDS))
-        code = st.text_input("Code projet", placeholder="SIM-0001")
-        text = st.text_area("Message (Darja, arabizi, arabe ou français)", "khlass tranche SIM-0001 3andi el progress")
-        if st.form_submit_button("Lancer l'agent"):
-            result = safe(lambda: api().run_agent(municipality, code, text))
-            if result:
-                st.session_state.last_run = result
-    run = st.session_state.get("last_run")
-    if run:
-        outcome = run.get("outcome", "?")
-        (st.success if outcome in ("RELEASED", "AWAITING_APPROVAL") else st.error)(f"Résultat : {outcome}")
-        st.write(run.get("final_explanation", ""))
-        if run.get("hold_reasons"):
-            st.write("Raisons :", ", ".join(run["hold_reasons"]))
-        st.write("Chemin du graphe :", " → ".join(run.get("skills_trace", [])))
-        st.caption(f"Confiance (contrôles de politique réussis) : {run.get('confidence', 0):.0%} · thread {run.get('thread_id')}")
+        st.info(
+            "Le déclenchement de l'agent est réservé à NATIONAL_ADMIN / AGENT_SERVICE. "
+            "Connectez-vous avec `demo_admin` pour tester le cycle complet."
+        )
+    else:
+        form_col, result_col = st.columns([1, 1.15])
+        with form_col:
+            with st.form("agent"):
+                municipality = st.selectbox("Municipalité", list(COORDS))
+                code = st.text_input("Code projet", value="SIM-0002", placeholder="SIM-0002")
+                audio = st.audio_input(
+                    "Message vocal (optionnel)",
+                    help="Enregistre une note vocale en darja : Groq Whisper la transcrit, "
+                    "puis l'agent l'analyse. Si un vocal est présent, il remplace le texte.",
+                )
+                text = st.text_area(
+                    "Message citoyen",
+                    "khlass tranche SIM-0002 3andi el progress",
+                    help="Darja, arabizi, arabe ou français. Groq comprend la langue, la politique reste déterministe.",
+                )
+                launched = st.form_submit_button("Lancer l'agent", use_container_width=True)
+            if launched:
+                if audio is not None:
+                    result = safe(
+                        lambda: api().run_agent_audio(
+                            municipality,
+                            code,
+                            audio.getvalue(),
+                            audio.name or "voice.wav",
+                            audio.type or "audio/wav",
+                        )
+                    )
+                else:
+                    result = safe(lambda: api().run_agent(municipality, code, text))
+                if result:
+                    st.session_state.last_run = result
+        with result_col:
+            run = st.session_state.get("last_run")
+            if not run:
+                st.markdown(
+                    '<div class="bt-side-card"><div class="bt-side-role">En attente</div>'
+                    "Lancez une demande pour voir l'intention extraite, les outils MCP appelés, "
+                    "le passage de politique et la preuve ZK.</div>",
+                    unsafe_allow_html=True,
+                )
+            else:
+                outcome = run.get("outcome", "?")
+                banner("Résultat", outcome, OUTCOME_COLOR.get(outcome, "blue"))
+                if run.get("darja_input"):
+                    st.caption("Message analysé (texte ou transcription Groq Whisper)")
+                    st.info(run["darja_input"])
+                st.write(run.get("final_explanation", ""))
+                if run.get("hold_reasons"):
+                    st.write("**Raisons du blocage :**", ", ".join(run["hold_reasons"]))
+                steps = run.get("skills_trace", [])
+                if steps:
+                    st.caption("Chemin du graphe")
+                    trace(steps)
+                st.progress(
+                    min(max(float(run.get("confidence", 0)), 0.0), 1.0),
+                    text=f"Confiance des contrôles : {run.get('confidence', 0):.0%}",
+                )
+                st.caption(f"Thread : {run.get('thread_id', '—')}")
+                with st.expander("Trace JSON complète"):
+                    st.json(run)
 
 # ---------------------------------------------------------------- approvals + trace
 with tabs[3]:
@@ -172,63 +389,109 @@ with tabs[3]:
         st.info("Réservé aux auditeurs municipaux et à l'administrateur national.")
     else:
         pending = safe(lambda: api().list_all("/api/v1/agent-executions/", {"outcome": "AWAITING_APPROVAL"}), [])
-        st.subheader(f"Tranches en attente d'approbation ({len(pending)})")
+        section(f"Approbations en attente ({len(pending)})", "Le human gate bloque tout paiement non validé")
+        if not pending:
+            st.success("Aucune tranche en attente : tous les dossiers sont traités.")
         for ex in pending:
-            with st.expander(f"{ex['proposal_code']} — thread {ex['thread_id']}"):
+            with st.container(border=True):
+                head, conf = st.columns([3, 1])
+                head.markdown(f"**{ex['proposal_code']}** · thread `{ex['thread_id']}`")
+                conf.metric("Confiance", f"{ex.get('confidence_score', 0):.0%}")
                 st.write(ex["final_recommendation"])
                 ok_col, no_col = st.columns(2)
-                if ok_col.button("✅ Approuver et libérer", key=f"ok-{ex['id']}"):
+                if ok_col.button("✅ Approuver et libérer", key=f"ok-{ex['id']}", use_container_width=True):
                     res = safe(lambda: api().approve(ex["thread_id"]))
                     if res:
                         st.success(f"{res['outcome']} — tx {res.get('tx_hash')}")
                         st.cache_data.clear()
-                if no_col.button("⛔ Refuser", key=f"no-{ex['id']}"):
+                if no_col.button("⛔ Refuser", key=f"no-{ex['id']}", use_container_width=True, type="secondary"):
                     res = safe(lambda: api().reject(ex["thread_id"]))
                     if res:
                         st.warning(res["outcome"])
                         st.cache_data.clear()
-        st.divider()
-        st.subheader("Inspecteur de trace")
+
+        section("Inspecteur de trace", "Comment l'IA a raisonné, outil par outil")
         history = safe(lambda: api().list_all("/api/v1/agent-executions/"), [])
         if history:
-            pick = st.selectbox("Exécution", history, format_func=lambda e: f"{e['created_at'][:19]} {e['proposal_code']} {e['outcome']}")
-            st.json({k: pick[k] for k in ("thread_id", "outcome", "parsed_intent_json", "mcp_tools_invoked",
-                                          "skills_executed", "confidence_score", "final_recommendation")})
+            pick = st.selectbox(
+                "Exécution",
+                history,
+                format_func=lambda e: f"{e['created_at'][:19]} · {e['proposal_code']} · {e['outcome']}",
+            )
+            trace(pick.get("skills_executed") or [])
+            st.json({
+                k: pick[k] for k in (
+                    "thread_id", "outcome", "parsed_intent_json", "mcp_tools_invoked",
+                    "skills_executed", "confidence_score", "final_recommendation",
+                )
+            })
+        else:
+            st.caption("Aucune exécution enregistrée.")
 
 # ---------------------------------------------------------------- blockchain
 with tabs[4]:
     receipts = safe(lambda: table("/api/v1/zk-receipts/"), [])
+    cards = st.columns(3)
+    with cards[0]:
+        kpi("Reçus on-chain", len(receipts), "règlements ancrés", "⛓️", "cyan")
+    with cards[1]:
+        kpi("Réseau", "Anvil 31337", "EVM locale", "🕸️", "violet")
+    with cards[2]:
+        kpi("Contrat", f"{CONTRACT_ADDRESS[:8]}…" if CONTRACT_ADDRESS else "—", CONTRACT_ADDRESS or "non configuré", "📜", "green")
+
     if not receipts:
-        st.caption("Aucun reçu on-chain pour l'instant.")
+        banner("Blockchain", "Aucun reçu on-chain pour l'instant — normal tant qu'aucune tranche n'est validée.", "amber")
     else:
-        st.dataframe(pd.DataFrame(receipts)[["tx_hash", "block_number", "network_name", "zk_commitment_hash"]],
-                     use_container_width=True)
+        section("Règlements vérifiés", "Chaque commitment relie la décision Django à la transaction EVM")
+        st.dataframe(
+            pd.DataFrame(receipts)[["tx_hash", "block_number", "network_name", "zk_commitment_hash"]].rename(
+                columns={
+                    "tx_hash": "Transaction",
+                    "block_number": "Bloc",
+                    "network_name": "Réseau",
+                    "zk_commitment_hash": "Commitment ZK",
+                }
+            ),
+            hide_index=True,
+            use_container_width=True,
+        )
         pick = st.selectbox("Reçu à vérifier", receipts, format_func=lambda r: r["tx_hash"][:18] + "…")
-        if st.button("Vérifier directement sur la chaîne"):
+        if st.button("Vérifier directement sur la chaîne", use_container_width=False):
             try:
                 from contracts.web3_zk_client import LedgerClient
 
                 check = LedgerClient().verify_receipt(pick["tx_hash"], pick["zk_commitment_hash"])
                 (st.success if check.get("commitment_matches") and check.get("tx_succeeded") else st.error)(
                     "Le commitment on-chain correspond à la base de données" if check.get("commitment_matches")
-                    else "Aucune correspondance on-chain")
+                    else "Aucune correspondance on-chain"
+                )
                 st.json(check)
             except Exception as exc:
                 st.error(f"Vérification impossible : {exc}")
 
 # ---------------------------------------------------------------- live
 with tabs[5]:
-    st.write("Flux temps réel (SSE, `GET /api/v1/stream/`). Les clients navigateur peuvent aussi utiliser `ws://…/ws/live/`.")
+    section("Flux temps réel", "SSE `GET /api/v1/stream/` · WebSocket `ws://…/ws/live/`")
+    st.write(
+        "Les votes, jalons et anomalies sont poussés en direct. Lancez une écoute puis déclenchez "
+        "un événement (vote, paquet gRPC) pour le voir apparaître."
+    )
     seconds = st.slider("Durée d'écoute (s)", 5, 60, 20)
     if st.button("Écouter le flux") and is_auditor:
         box, events = st.empty(), []
         try:
             for event in api().stream_events(seconds):
                 events.insert(0, event)
-                box.dataframe(pd.DataFrame(events), use_container_width=True)
+                box.dataframe(pd.DataFrame(events), use_container_width=True, hide_index=True)
             if not events:
                 box.info("Aucun événement pendant la fenêtre d'écoute.")
         except Exception as exc:
             st.error(f"Flux indisponible : {exc}")
     elif not is_auditor:
         st.info("Flux réservé aux auditeurs / administrateurs.")
+
+st.markdown(
+    '<div style="text-align:center;color:#8FA3BF;font-size:.75rem;margin-top:26px">'
+    "Baladiya-Trust · DS2 2026–2027 · ISG Tunis · Django 6 + LangGraph + FastMCP + Web3/ZK</div>",
+    unsafe_allow_html=True,
+)

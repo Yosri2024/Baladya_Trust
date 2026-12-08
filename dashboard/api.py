@@ -44,8 +44,9 @@ class BaladiyaAPI:
         return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
     def _request(self, method: str, path: str, **kwargs):
+        timeout = kwargs.pop("timeout", 30)
         response = self.session.request(
-            method, f"{self.base_url}{path}", headers=self._headers(), timeout=30, **kwargs
+            method, f"{self.base_url}{path}", headers=self._headers(), timeout=timeout, **kwargs
         )
         try:
             body = response.json()
@@ -74,6 +75,22 @@ class BaladiyaAPI:
         return self._request(
             "POST", "/api/v1/darja-intent/",
             json={"municipality": municipality, "proposal_code": proposal_code, "darja_input": darja_input},
+        )
+
+    def run_agent_audio(
+        self,
+        municipality: str,
+        proposal_code: str,
+        audio: bytes,
+        filename: str = "voice.wav",
+        content_type: str = "audio/wav",
+    ) -> dict:
+        """Send a recorded voice note; the API transcribes it with Groq Whisper."""
+        return self._request(
+            "POST", "/api/v1/darja-intent/",
+            data={"municipality": municipality, "proposal_code": proposal_code},
+            files={"audio": (filename, audio, content_type)},
+            timeout=120,
         )
 
     def approve(self, thread_id: str) -> dict:
