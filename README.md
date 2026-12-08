@@ -13,12 +13,16 @@ This repository is our group's implementation of **Baladiya-Trust**, built on th
 
 ## Team
 
-| Member | Role | Owns |
-| :--- | :--- | :--- |
-| Yosri Dkhil | M1 — Backend | Django models, JWT/RBAC, REST, GraphQL, gRPC, Docker base |
-| Amine Aslouj | M2 — Data & ML | Simulator, anomaly detection, clustering, Precision/Recall/F1 |
-| Oumayma Bayoudhi | M3 — Agent | LangGraph, FastMCP, 3 skills, Groq/Ollama, tests |
-| Yassine Toulgui | M4 — Chain & UI | Solidity, Web3.py, ZK commitments, Streamlit, n8n, README/video |
+| Yosri Dkhil | Amine Aslouj | Oumayma Bayoudhi | Yassine Toulgui |
+| :--- | :--- | :--- | :--- |
+| Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui | Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui | Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui | Yosri Dkhil<br>Amine Aslouj<br>Oumayma Bayoudhi<br>Yassine Toulgui |
+
+### Roles
+
+- **M1 — Backend:** Django models, JWT/RBAC, REST, GraphQL, gRPC, Docker base
+- **M2 — Data & ML:** Simulator, anomaly detection, clustering, Precision/Recall/F1
+- **M3 — Agent:** LangGraph, FastMCP, 3 skills, Groq/Ollama, tests
+- **M4 — Chain & UI:** Solidity, Web3.py, ZK commitments, Streamlit, n8n, README/video
 
 ## The problem
 
