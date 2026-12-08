@@ -42,3 +42,6 @@ contracts/BaladiyaLedger.abi.json
 contracts/out/
 cache/
 lib/
+
+# Local defense guide only; keep outside GitHub
+/docs/Guide_Soutenance_FR.pdf
