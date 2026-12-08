@@ -76,6 +76,22 @@ thresholds and hashing stay deterministic Python and are unit-tested.
 
 Detailed diagrams: [`docs/uml.md`](docs/uml.md) (class model and proposal-to-payout sequence).
 
+### Protocol trade-off matrix (defence slide)
+
+| Concern | REST (DRF) | GraphQL (Strawberry) | gRPC (proto3) | n8n (boundary only) |
+| :--- | :--- | :--- | :--- | :--- |
+| Role in Baladiya-Trust | CRUD, JWT, Darja webhook | Nested budget/vote/chain reads with DataLoader | Milestone telemetry ingestion, agent microcalls | Outbound alerts, inbound Darja voice/SMS |
+| Payload | JSON, resource-shaped | JSON, client-shaped | Protobuf binary, schema-locked | JSON over HTTP webhooks |
+| Coupling | Low | Medium (schema) | High (contract + codegen) | Very low (visual nodes) |
+| Latency per call | ~ms + JSON parsing | ~ms, fewer round-trips (N+1 removed) | Sub-ms serialization, HTTP/2 multiplexing | Tens of ms, external service |
+| Best fit | Citizen-facing writes, auth | Dashboard queries, aggregations | High-frequency, machine-to-machine | System boundary choreography |
+| Explicitly **not** used for | Telemetry firehose | Payment decisions | Human UI | Core agent loop / ZK proofs (latency + no type safety) |
+
+**Why n8n stays at the boundary:** routing binary telemetry through n8n would add JSON
+serialization and latency, and agent reasoning, MCP calls and ZK hashing need transactional
+PostgreSQL checkpoints and Pydantic type safety — never a chain of visual nodes.
+
+
 ## Repository structure
 
 ```text
@@ -85,7 +101,8 @@ baladiya-trust/
 │   ├── skills/                     # 3 modular skills
 │   │   ├── darja_clusterer.py      # Groq normalization + TF-IDF clustering of proposals
 │   │   └── baladiya_skills.py      # Quadratic funding math + ZK soulbound voter
-│   └── tests/                      # clusterer, QF/ZK, intent fallback, LangGraph routing
+│   ├── transcription.py            # Groq Whisper (whisper-large-v3, ar) Darja voice notes
+│   └── tests/                      # clusterer, QF/ZK, intent fallback, LangGraph routing, Whisper
 ├── backend/tunisovereign_core/
 │   ├── models.py                   # Track 4 domain models + AgentLoopExecution
 │   ├── views.py                    # DRF ViewSets, JWT views, Darja webhook, agent approve/reject
@@ -108,6 +125,10 @@ baladiya-trust/
 │   ├── test/BaladiyaLedger.t.sol   # Foundry tests
 │   └── tests/                      # pytest: commitment + ABI consistency
 ├── dashboard/                      # Streamlit command center + HTTP API client
+│   ├── streamlit_command_center.py # 6 tabs: overview, analysis, agent, approvals, chain, live
+│   ├── theme.py                    # dark control-room palette, CSS, Plotly template
+│   └── api.py                      # HTTP client (JWT, text + multipart audio)
+├── scripts/full_demo_check.py      # 30-check end-to-end verification of the whole stack
 ├── docs/uml.md                     # Class and proposal-to-payout sequence diagrams
 ├── grpc_service/                   # gRPC servicer + generated stubs
 ├── mcp_server/                     # BaladiyaTreasuryMCP
@@ -117,6 +138,7 @@ baladiya-trust/
 ├── docker-compose.yml              # db, redis, anvil, bootstrap, backend, grpc, dashboard, n8n
 ├── Dockerfile
 ├── requirements.txt
+├── .streamlit/config.toml          # Streamlit dark/cyan theme (matches dashboard/theme.py)
 ├── .env.example
 ├── .dockerignore
 ├── README.md                       # This file
@@ -125,7 +147,7 @@ baladiya-trust/
 
 ## Current status
 
-_Last updated: 2026-12-04_
+_Last updated: 2026-12-08_
 
 The repository now has a runnable Django foundation for Baladiya-Trust: Track 4 models are migrated
 on PostgreSQL (initial migration `0001_initial` applied and verified), JWT authentication and
@@ -188,16 +210,19 @@ leftovers that nothing referenced (`TuniSovereignLedger.sol`, `tunisovereign.pro
 | 3 skills with pytest | Done | `agent/tests/`: Darja clusterer, quadratic funding/ZK, intent fallback and LangGraph routing suites |
 | LangGraph `StateGraph` + PostgresSaver + interrupt | Done, verified locally | 9 nodes, replan loop, `interrupt_before=["settle"]`, `approve_and_resume`; 17 routing tests with faked deps, including intent routing and the municipality rule |
 | `BaladiyaLedger.sol` + Foundry tests + real Web3.py | Done, verified locally | contract re-checks the 20-point lag rule; Foundry suite included (`forge` not installed on this machine); `contracts/deploy.py`; client has no fake-tx fallback |
-| Dashboard (map, charts, agent trace, tx verifier) | Done, verified locally | `dashboard/streamlit_command_center.py` + `dashboard/api.py` (JWT over HTTP, 5 offline tests) |
+| Dashboard (map, charts, agent trace, tx verifier) | Done, verified locally | `dashboard/streamlit_command_center.py` + `dashboard/api.py` (JWT over HTTP, 6 offline tests); dark control-room theme in `dashboard/theme.py` + `.streamlit/config.toml`; Esri dark basemap |
+| Darja voice input (Groq Whisper) | Done, verified locally | `st.audio_input` in the agent tab → multipart `POST /api/v1/darja-intent/` (`audio`) → `agent/transcription.py` (`whisper-large-v3`, `ar`); transcript replaces the text field, then follows the same agent loop |
 | Django Channels SSE/WebSocket + n8n alerts | Done, verified locally | `ws://…/ws/live/` (first-message JWT auth), `GET /api/v1/stream/` (SSE), signals → n8n webhook; tests in `test_week4.py` |
 | Docker Compose: backend + grpc + corrected hosts | Done, verified 2026-12-04 | Python 3.12 base image (3.11 cannot install Django 6), db/redis/anvil/bootstrap/backend/grpc/dashboard/n8n services; `docker compose up --build` brings the whole stack up |
-| Tests, UML, slides, video, archive | In progress | **109 tests collected and passing** (Postgres + Redis); UML done; slides, video and archive pending |
+| End-to-end demo script | Done, verified 2026-12-08 | `scripts/full_demo_check.py`: **30/30 checks** — services, JWT roles, REST permission matrix, proposal + vote, GraphQL, gRPC HMAC ingest, Darja text + voice, approval → on-chain release, ZK receipt verified against Anvil, anomaly → SSE → HELD |
+| Tests, UML, slides, video, archive | In progress | **114 tests collected and passing** (Postgres + Redis); UML done; slides, video and archive pending |
 
 ### Verified locally
 
 | Check | Result |
 | :--- | :--- |
-| Pytest suite | **109 passed** (Python 3.14.10, PostgreSQL 16 + Redis 7, 2026-12-04) |
+| Pytest suite | **114 passed** (Python 3.14.10, PostgreSQL 16 + Redis 7, 2026-12-08) |
+| End-to-end script | `scripts/full_demo_check.py` → **30/30 checks** (2026-12-08) |
 | Docker Compose full stack | `docker compose up --build` succeeded; `/health/` 200, login 200, GraphQL 200, dashboard :8501 200, n8n :5678 200, gRPC :50051 listening |
 | GraphQL nested query | 5 SQL queries (1 auth + 4 batched) for municipalities → proposals → votes → milestones |
 | gRPC ingest | `accepted_count=1`, lag anomaly `MEDIUM 0.25`, invalid HMAC → `PERMISSION_DENIED` |
@@ -260,8 +285,9 @@ Expected: `System check identified no issues (0 silenced)` and `[X] 0001_initial
 
 ### Week 4 — Dashboard, automation, packaging (Dec 2–8)
 
-- [x] Streamlit: municipality map, Plotly charts, agent trace console, tx verifier (5 offline API tests).
+- [x] Streamlit: municipality map, Plotly charts, agent trace console, tx verifier; dark control-room theme.
 - [x] Auditor approval button resuming the checkpoint (`POST /api/v1/agent/{thread}/approve|reject/`).
+- [x] Darja voice input in the agent console: `st.audio_input` → Groq Whisper → `/api/v1/darja-intent/` (multipart `audio`); vocal replaces the text when present.
 - [x] Django Channels SSE/WebSocket for live anomalies and receipts (pytest coverage in `test_week4.py`).
 - [x] n8n: inbound webhook to `/api/v1/darja-intent/`, outbound alerts (import `workflows/baladiya_n8n_boundary_workflow.json`; Telegram credential still to configure).
 - [x] Docker Compose one-command startup (`bootstrap` migrates, seeds and deploys the contract) — verified 2026-12-04.
@@ -366,7 +392,13 @@ WebSockets). Demo logins: `demo_auditor`, `demo_admin`, `demo_citizen` (password
 
 ## Tests
 
-Run the tests with `pytest` (109 passed; PostgreSQL and Redis must be up for the DB-backed suites). The root `conftest.py` sets `GRPC_AGENT_MODE=inline` so gRPC tests run the agent synchronously:
+Run the tests with `pytest` (114 passed; PostgreSQL and Redis must be up for the DB-backed suites). The root `conftest.py` sets `GRPC_AGENT_MODE=inline` so gRPC tests run the agent synchronously:
+
+**Full end-to-end scenario** (needs the whole stack running: backend, gRPC, dashboard, n8n, Anvil + seeded demo data):
+
+```bash
+.venv/bin/python scripts/full_demo_check.py
+```
 
 - `test_graphql.py` — DataLoader batching and nested query count.
 - `test_ingestion.py` — HMAC signature and progress-lag rule.
@@ -380,11 +412,12 @@ Run the tests with `pytest` (109 passed; PostgreSQL and Redis must be up for the
 - `test_integration.py` — register → login → proposal → GraphQL → signed gRPC packet.
 - `test_security_week1.py` — GraphQL auth, password validation, residency and pagination regressions.
 - `agent/tests/test_intent_fallback.py` — Groq missing/failing → Ollama; unknown intents normalized; weak-model labels corrected by the heuristic; Ollama down → heuristic.
+- `agent/tests/test_transcription.py` — Groq Whisper `whisper-large-v3`, language `ar`, file payload, leading/trailing whitespace strip, missing `GROQ_API_KEY`, empty payload.
 - `agent/tests/test_langgraph_agent.py` — graph routing with faked dependencies: human gate, 25-point lag hold, budget cap loop, merged duplicate, chain revert, released-tranche index rule.
 - `contracts/tests/test_zk_and_abi.py` — commitment determinism, range constraint, ABI vs Solidity; `forge test` runs `contracts/test/BaladiyaLedger.t.sol`.
 - `test_week4.py` — approval/reject role matrix, municipality scoping, 409 cases, WebSocket auth and live anomaly event.
 - `test_review_fixes.py` — non-ASCII secret header/signature rejected without a 500, GraphQL `agentExecutions` scoping, gRPC agent de-duplication and non-blocking background dispatch.
-- `dashboard/tests/test_api.py` — JWT handling, pagination, error mapping, SSE parsing.
+- `dashboard/tests/test_api.py` — JWT handling, pagination, error mapping, SSE parsing, multipart audio upload.
 
 Planned minimum test set (pytest / pytest-django):
 
@@ -400,9 +433,9 @@ Planned minimum test set (pytest / pytest-django):
 
 - [x] `docker compose up --build` works from the repository (verified 2026-12-04).
 - [ ] No `.env` or API keys in the archive (keep `.env.example`).
-- [ ] README rewritten for Baladiya-Trust.
+- [x] README rewritten for Baladiya-Trust.
 - [x] UML diagrams match the real code (`docs/uml.md`).
-- [ ] Precision/Recall/F1 table from our own simulated data.
+- [x] Precision/Recall/F1 table from our own simulated data. (`evaluate_on_simulator`, seed 42, 200 proposals: votes / progress-lag / duplicate-photo / combined P=R=F1=1.0; clusterer P=1.00 R=0.96 F1=0.98)
 - [ ] Slides `.pptx` and `.pdf`, video `.mp4` (5–10 minutes).
 - [ ] Archive sent before **December 8, 2026 at 23:59**.
 
