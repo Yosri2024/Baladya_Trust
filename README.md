@@ -15,10 +15,10 @@ This repository is our group's implementation of **Baladiya-Trust**, built on th
 
 | Member | Role | Owns |
 | :--- | :--- | :--- |
-| _TBD_ | M1 — Backend | Django models, JWT/RBAC, REST, GraphQL, gRPC, Docker base |
-| _TBD_ | M2 — Data & ML | Simulator, IsolationForest, clustering, Precision/Recall/F1 |
-| _TBD_ | M3 — Agent | LangGraph, FastMCP, 3 skills, Groq/Ollama, tests |
-| _TBD_ | M4 — Chain & UI | Solidity, Web3.py, ZK commitments, Streamlit, n8n, README/video |
+| Yosri Dkhil | M1 — Backend | Django models, JWT/RBAC, REST, GraphQL, gRPC, Docker base |
+| Amine Aslouj | M2 — Data & ML | Simulator, anomaly detection, clustering, Precision/Recall/F1 |
+| Oumayma Bayoudhi | M3 — Agent | LangGraph, FastMCP, 3 skills, Groq/Ollama, tests |
+| Yassine Toulgui | M4 — Chain & UI | Solidity, Web3.py, ZK commitments, Streamlit, n8n, README/video |
 
 ## The problem
 
