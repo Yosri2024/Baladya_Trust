@@ -195,38 +195,130 @@ with tabs[0]:
     with cards[3]:
         kpi("Budget municipal", money(total_budget), f"{len(municipalities)} municipalités", "💰", "green")
 
-    section("Carte des signaux", "Taille et couleur des cercles = volume et gravité des anomalies")
+    section("Carte des signaux", "Nombre d'anomalies par municipalité · couleur = gravité max · cliquez pour le détail")
     try:
         import folium
+        from folium.plugins import Fullscreen
         from streamlit_folium import st_folium
 
         # Esri "World Dark Gray" is keyless (unlike CARTO basemaps, which now
         # require an API key) and matches the dark command-centre theme.
+        ESRI_BASE = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+        ESRI_REF = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+
         fmap = folium.Map(location=[34.9, 9.5], zoom_start=6, tiles=None, control_scale=True)
         folium.TileLayer(
-            tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+            tiles=ESRI_BASE,
             attr="Tiles © Esri — Esri, DeLorme, NAVTEQ",
             name="Esri Dark Gray",
             max_zoom=16,
         ).add_to(fmap)
+        folium.TileLayer(  # street names + place labels on top
+            tiles=ESRI_REF,
+            attr="Tiles © Esri",
+            name="Labels",
+            max_zoom=16,
+            overlay=True,
+            control=True,
+            show=True,
+        ).add_to(fmap)
+
+        muni_rows = {m["name"]: m for m in municipalities}
+        kind_by_muni = {name: {} for name in COORDS}
+        sev_by_muni = {name: {"CRITICAL": 0, "MEDIUM": 0, "LOW": 0} for name in COORDS}
+        for a in anomalies:
+            mname = prop_muni.get(a.get("proposal"), "?")
+            if mname not in kind_by_muni:
+                continue
+            kind = KIND_LABEL.get(a.get("kind", "?"), a.get("kind", "?"))
+            kind_by_muni[mname][kind] = kind_by_muni[mname].get(kind, 0) + 1
+            sev = a.get("severity") or "LOW"
+            sev_by_muni[mname][sev] = sev_by_muni[mname].get(sev, 0) + 1
+
+        props_by_muni = {name: 0 for name in COORDS}
+        for p in proposals:
+            mname = muni_name.get(p.get("municipality"), "?")
+            if mname in props_by_muni:
+                props_by_muni[mname] += 1
+
+        all_points = [[lat, lon] for lat, lon in COORDS.values()]
+        fmap.fit_bounds(all_points, padding=(30, 30))
+
         for name, (lat, lon) in COORDS.items():
             info = stats.get(name, {"n": 0, "worst": "LOW"})
-            color = SEVERITY_COLOR[info["worst"]]
-            folium.CircleMarker(
-                [lat, lon],
-                radius=8 + min(info["n"], 40) / 2,
-                color=color,
-                weight=2,
-                fill=True,
-                fill_color=color,
-                fill_opacity=.55,
-                tooltip=f"{name} — {info['n']} anomalie(s)",
-                popup=folium.Popup(
-                    f"<b>{name}</b><br>{info['n']} anomalie(s)<br>Gravité : {SEVERITY_LABEL[info['worst']]}",
-                    max_width=240,
+            n = info["n"]
+            worst = info["worst"]
+            accent = SEVERITY_COLOR.get(worst, SEVERITY_COLOR["LOW"])
+            mrow = muni_rows.get(name, {})
+            budget = float(mrow.get("total_budget_tnd") or 0)
+            governorate = mrow.get("governorate") or "—"
+            size = 30 + min(n, 30)
+
+            sev_items = "".join(
+                "<li style='margin:3px 0'>"
+                f"<span style='display:inline-block;width:8px;height:8px;border-radius:50%;background:{SEVERITY_COLOR[s]};margin-right:6px'></span>"
+                f"{SEVERITY_LABEL[s]} <b>{sev_by_muni[name].get(s, 0)}</b></li>"
+                for s in ("CRITICAL", "MEDIUM", "LOW")
+            )
+            kind_items = "".join(
+                f"<li style='margin:3px 0'>{k} <b>{v}</b></li>"
+                for k, v in sorted(kind_by_muni[name].items(), key=lambda kv: -kv[1])
+            ) or "<li style='opacity:.55'>Aucune anomalie</li>"
+
+            badge = folium.DivIcon(
+                html=(
+                    f"<div style='width:{size}px;height:{size}px;border-radius:50%;"
+                    f"background:{accent};color:#070b14;border:2px solid rgba(255,255,255,.75);"
+                    f"box-shadow:0 0 14px {accent};display:flex;align-items:center;justify-content:center;"
+                    f"font-weight:800;font-size:12px;font-family:system-ui,sans-serif;line-height:1'>{n}</div>"
                 ),
+                icon_size=(size, size),
+                icon_anchor=(size // 2, size // 2),
+            )
+
+            cell = (
+                "background:#eef2f7;border-radius:6px;padding:6px 8px;min-width:90px"
+            )
+            popup_html = f"""
+            <div style="min-width:240px;max-width:290px;color:#0a0e17;font-family:system-ui,sans-serif">
+                <div style="background:{accent};color:#070b14;padding:8px 10px;border-radius:8px 8px 0 0;
+                            margin:-8px -8px 8px -8px;font-weight:800;font-size:14px">{name}</div>
+                <div style="font-size:12px;margin-bottom:8px;opacity:.7">{governorate}</div>
+                <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+                    <div style="{cell}"><b style="font-size:15px">{n}</b><br><span style="font-size:10px">Anomalies</span></div>
+                    <div style="{cell}"><b style="font-size:15px">{props_by_muni[name]}</b><br><span style="font-size:10px">Projets</span></div>
+                    <div style="{cell};flex-basis:100%"><b style="font-size:15px">{money(budget)}</b><br><span style="font-size:10px">Budget municipal</span></div>
+                </div>
+                <ul style="list-style:none;padding:0;margin:0;font-size:12px">{sev_items}</ul>
+                <hr style="border:none;border-top:1px solid #d7dde8;margin:8px 0">
+                <div style="font-size:10px;text-transform:uppercase;letter-spacing:.06em;opacity:.55;margin-bottom:4px">Types d'anomalies</div>
+                <ul style="list-style:none;padding:0;margin:0;font-size:12px">{kind_items}</ul>
+            </div>"""
+
+            folium.Marker(
+                [lat, lon],
+                tooltip=f"{name} — {n} anomalie(s) · {props_by_muni[name]} projet(s)",
+                popup=folium.Popup(popup_html, max_width=300),
+                icon=badge,
             ).add_to(fmap)
-        st_folium(fmap, height=440, use_container_width=True, returned_objects=[])
+
+        legend_dots = "".join(
+            f"<div style='margin:3px 0'><span style='display:inline-block;width:10px;height:10px;"
+            f"border-radius:50%;background:{SEVERITY_COLOR[s]};margin-right:7px'></span>{SEVERITY_LABEL[s]}</div>"
+            for s in ("CRITICAL", "MEDIUM", "LOW")
+        )
+        fmap.get_root().html.add_child(folium.Element(
+            "<div style='position:fixed;top:12px;right:12px;z-index:9999;background:rgba(11,15,23,.9);"
+            "color:#e6edf3;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px 12px;"
+            "font:12px system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(4px)'>"
+            "<div style='font-weight:800;margin-bottom:6px;color:#22d3ee'>Gravité max</div>"
+            + legend_dots
+            + "<div style='margin-top:6px;opacity:.65'>Taille du badge = nombre d'anomalies</div></div>"
+        ))
+        Fullscreen(position="topleft").add_to(fmap)
+        folium.LayerControl(collapsed=True).add_to(fmap)
+
+        st_folium(fmap, height=500, use_container_width=True, returned_objects=[])
     except ImportError:
         st.warning("streamlit-folium n'est pas installé.")
 
