@@ -7,6 +7,7 @@ from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.layers import get_channel_layer
 from django.http import HttpResponse, StreamingHttpResponse
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 
@@ -93,16 +94,33 @@ async def sse_events(request):
     async def stream():
         channel = await layer.new_channel()
         await layer.group_add(LIVE_GROUP, channel)
+        receive_task: asyncio.Task | None = None
         try:
             yield ": connected\n\n"
+            receive_task = asyncio.create_task(layer.receive(channel))
             while True:
-                try:
-                    message = await asyncio.wait_for(layer.receive(channel), timeout=15)
-                except asyncio.TimeoutError:
+                done, _ = await asyncio.wait({receive_task}, timeout=15)
+                if not done:
                     yield ": keepalive\n\n"
                     continue
+                try:
+                    message = receive_task.result()
+                except (asyncio.TimeoutError, RedisTimeoutError):
+                    # An idle channels_redis receive can surface its server-side
+                    # read timeout. Treat it like an idle heartbeat, not a lost
+                    # client connection; the next receive starts cleanly.
+                    receive_task = asyncio.create_task(layer.receive(channel))
+                    yield ": keepalive\n\n"
+                    continue
+                receive_task = asyncio.create_task(layer.receive(channel))
                 yield f"data: {json.dumps(message['event'])}\n\n"
         finally:
+            if receive_task is not None and not receive_task.done():
+                receive_task.cancel()
+                try:
+                    await receive_task
+                except asyncio.CancelledError:
+                    pass
             await layer.group_discard(LIVE_GROUP, channel)
 
     response = StreamingHttpResponse(stream(), content_type="text/event-stream")
