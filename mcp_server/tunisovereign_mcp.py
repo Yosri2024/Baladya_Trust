@@ -11,6 +11,7 @@ import django
 
 django.setup()
 
+from asgiref.sync import sync_to_async
 from django.db.models import Sum
 
 from backend.tunisovereign_core.models import (
@@ -70,13 +71,11 @@ def _municipality_or_none(name: str):
     )
 
 
-@mcp.resource("baladiya://municipality/{municipality_name}/treasury")
 def get_municipality_treasury_resource(municipality_name: str) -> dict:
     """Read-only treasury snapshot for the agent and MCP Inspector."""
     return get_municipality_treasury(municipality_name)
 
 
-@mcp.resource("baladiya://proposal/{project_code}/audit")
 def get_proposal_audit(project_code: str) -> dict:
     """Read-only audit trail for one municipal project."""
     proposal = Proposal.objects.filter(project_code=project_code).first()
@@ -122,7 +121,6 @@ def get_proposal_audit(project_code: str) -> dict:
     }
 
 
-@mcp.tool()
 def get_municipality_treasury(municipality_name: str) -> dict:
     """Return budget, contributions, quadratic matching and released tranches."""
     municipality = _municipality_or_none(municipality_name)
@@ -201,7 +199,6 @@ def compute_quadratic_funding(
     }
 
 
-@mcp.tool()
 def check_tranche_eligibility(project_code: str) -> dict:
     """Recommend whether the next tranche can be released; never moves funds."""
     proposal = Proposal.objects.filter(project_code=project_code).first()
@@ -247,6 +244,42 @@ def check_tranche_eligibility(project_code: str) -> dict:
         "recommended_amount_tnd": round(proposal.estimated_cost_tnd / 4.0, 2),
         "requires_human_approval": True,
     }
+
+
+# FastMCP runs async request handlers in an event loop. Register threaded
+# wrappers for every Django ORM operation so the synchronous tools above remain
+# reusable by the in-process LangGraph agent without triggering
+# SynchronousOnlyOperation.
+@mcp.resource(
+    "baladiya://municipality/{municipality_name}/treasury",
+    name="get_municipality_treasury_resource",
+)
+async def get_municipality_treasury_resource_mcp(municipality_name: str) -> dict:
+    return await sync_to_async(get_municipality_treasury_resource, thread_sensitive=True)(
+        municipality_name
+    )
+
+
+@mcp.resource(
+    "baladiya://proposal/{project_code}/audit",
+    name="get_proposal_audit",
+)
+async def get_proposal_audit_mcp(project_code: str) -> dict:
+    return await sync_to_async(get_proposal_audit, thread_sensitive=True)(project_code)
+
+
+@mcp.tool(name="get_municipality_treasury")
+async def get_municipality_treasury_mcp(municipality_name: str) -> dict:
+    """Return budget, contributions, quadratic matching and released tranches."""
+    return await sync_to_async(get_municipality_treasury, thread_sensitive=True)(
+        municipality_name
+    )
+
+
+@mcp.tool(name="check_tranche_eligibility")
+async def check_tranche_eligibility_mcp(project_code: str) -> dict:
+    """Recommend whether the next tranche can be released; never moves funds."""
+    return await sync_to_async(check_tranche_eligibility, thread_sensitive=True)(project_code)
 
 
 @mcp.prompt()
