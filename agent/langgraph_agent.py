@@ -10,6 +10,15 @@ Baladiya-Trust agent loop — real LangGraph StateGraph (Guide §5.10).
                                                          |
                                                        record -> END
 
+    1. Intake : reçoit la proposition du citoyen.
+    2. Dedup : détecte les propositions similaires.
+    3. Matching : calcule ou prépare le financement.
+    4. Milestone Check : vérifie l'avancement des travaux.
+    5. Policy Gate : vérifie les règles.
+    6. Replan : adapte le parcours si nécessaire.
+    7. ZK Prove : prépare une preuve cryptographique.
+    8. Settle : effectue le règlement après validation.
+
 Golden rule: the LLM only does language work (Darja intent parsing). Money, thresholds
 and hashing are deterministic Python (MCP tools, skills, ml_anomaly, zk_commitment).
 
